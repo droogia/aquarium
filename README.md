@@ -4,9 +4,11 @@ A virtual planted aquarium that runs in the browser: a nature-aquarium style tan
 
 **Version:** v0.1 (first prototype)
 
+**Live:** https://droogia.github.io/aquarium/
+
 ## Running it
 
-- Open `index.html` in a modern browser (Chrome, Edge or Firefox), or use the GitHub Pages site.
+- Open the live page at https://droogia.github.io/aquarium/, or open `index.html` in a modern browser (Chrome, Edge or Firefox).
 - It needs an internet connection the first time, because Three.js is loaded from the jsDelivr CDN.
 - Everything else (stones, wood, plants, fish, textures) is generated in code when the page loads.
 
