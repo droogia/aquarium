@@ -65,6 +65,8 @@
   <h3>Fish</h3>
   <div id="species"></div>
   <h3>View</h3>
+  <div class="row"><label><input type="checkbox" id="optAutoRes" checked> Automatic resolution</label></div>
+  <div class="note">Lowers the render resolution (down to 50 %) to keep the frame rate up.</div>
   <div class="row"><label><input type="checkbox" id="optFps" checked> Show FPS</label></div>
   <div class="row"><label><input type="checkbox" id="optParallax" checked> Mouse parallax</label></div>
   <div class="keys">H: hide panel &nbsp;·&nbsp; F: fullscreen<br>Click the glass to tap it.</div>
@@ -82,17 +84,17 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const VERSION = 'v0.1';
+const VERSION = 'v0.2';
 document.getElementById('ver').textContent = VERSION;
 
 // ============================================================================
 // Quality presets
 // ============================================================================
 const QUALITY = {
-  low:    { label: 'Low',    prCap: 1.0, prScale: 0.75, aa: false, shadow: 0,    bloom: false, rays: false, carpet: 2500,  vall: 90, stems: 20,  leavesPerStem: 24, particles: 150,  rockDetail: 10, terrainSeg: 90,  bubbles: 40 },
-  medium: { label: 'Medium', prCap: 1.0, prScale: 1.0,  aa: true,  shadow: 1024, bloom: true,  rays: true,  carpet: 7000,  vall: 190, stems: 40,  leavesPerStem: 32, particles: 450,  rockDetail: 16, terrainSeg: 150, bubbles: 80 },
-  high:   { label: 'High',   prCap: 1.5, prScale: 1.0,  aa: true,  shadow: 2048, bloom: true,  rays: true,  carpet: 15000, vall: 320, stems: 70,  leavesPerStem: 40, particles: 900,  rockDetail: 24, terrainSeg: 220, bubbles: 120 },
-  ultra:  { label: 'Ultra',  prCap: 2.0, prScale: 1.0,  aa: true,  shadow: 4096, bloom: true,  rays: true,  carpet: 28000, vall: 500, stems: 110, leavesPerStem: 48, particles: 1600, rockDetail: 32, terrainSeg: 300, bubbles: 160 },
+  low:    { label: 'Low',    prCap: 1.0, prScale: 0.75, msaa: 0, shadow: 0,    bloom: false, rays: false, carpet: 2500,  vall: 90, stems: 20,  leavesPerStem: 24, particles: 150,  rockDetail: 10, terrainSeg: 90,  bubbles: 40, causticRes: 256 },
+  medium: { label: 'Medium', prCap: 1.0, prScale: 1.0,  msaa: 2,  shadow: 1024, bloom: true,  rays: true,  carpet: 7000,  vall: 190, stems: 40,  leavesPerStem: 32, particles: 450,  rockDetail: 16, terrainSeg: 150, bubbles: 80, causticRes: 512 },
+  high:   { label: 'High',   prCap: 1.5, prScale: 1.0,  msaa: 4,  shadow: 2048, bloom: true,  rays: true,  carpet: 15000, vall: 320, stems: 70,  leavesPerStem: 40, particles: 900,  rockDetail: 24, terrainSeg: 220, bubbles: 120, causticRes: 512 },
+  ultra:  { label: 'Ultra',  prCap: 2.0, prScale: 1.0,  msaa: 4,  shadow: 4096, bloom: true,  rays: true,  carpet: 28000, vall: 500, stems: 110, leavesPerStem: 48, particles: 1600, rockDetail: 32, terrainSeg: 300, bubbles: 160, causticRes: 1024 },
 };
 function store(key, val) { try { if (val === undefined) return localStorage.getItem(key); localStorage.setItem(key, val); } catch (e) { return null; } }
 const urlQ = new URLSearchParams(location.search).get('q');
@@ -142,13 +144,15 @@ function sandFactor(x, z) { return smooth(10, 15, z + fbm3(x * 0.06, 9.1, z * 0.
 const canvas = document.getElementById('view');
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.aa, powerPreference: 'high-performance' });
+  // With bloom the scene is drawn into an offscreen buffer, so MSAA goes there (see composer), not on the canvas
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !Q.bloom && Q.msaa > 0, powerPreference: 'high-performance' });
 } catch (e) {
   const el = document.getElementById('err'); el.style.display = 'flex';
   el.textContent = 'WebGL is not available in this browser, so the aquarium cannot run.';
   throw e;
 }
-const pixelRatio = () => Math.min(window.devicePixelRatio || 1, Q.prCap) * Q.prScale;
+let resScale = 1;   // automatic resolution factor, 0.5 .. 1
+const pixelRatio = () => Math.min(window.devicePixelRatio || 1, Q.prCap) * Q.prScale * resScale;
 renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -202,12 +206,10 @@ scene.add(new THREE.AmbientLight('#406870', 0.35));
 // ============================================================================
 // Shared shader patches: caustics, plant sway, fish swimming
 // ============================================================================
-const U = { uTime: { value: 0 } };
+const U = { uTime: { value: 0 }, uCausticTex: { value: null } };
 
-const CAUSTIC_FN = /* glsl */`
-uniform float uTime;
-varying vec3 vWPos;
-varying vec3 vWNorm;
+
+const CAUSTIC_GEN = /* glsl */`
 float causticTile(vec2 p, float t) {
   vec2 i = p; float c = 1.0; float inten = 0.005;
   for (int n = 0; n < 4; n++) {
@@ -218,10 +220,17 @@ float causticTile(vec2 p, float t) {
   c /= 4.0; c = 1.17 - pow(c, 1.4);
   return pow(abs(c), 8.0);
 }
+`;
+// Materials only sample the baked caustic texture (two lookups instead of two 4-step trig loops per pixel)
+const CAUSTIC_FN = /* glsl */`
+uniform float uTime;
+uniform sampler2D uCausticTex;
+varying vec3 vWPos;
+varying vec3 vWNorm;
 float caustics(vec3 wp) {
-  vec2 p1 = mod(wp.xz * 0.085 + vec2(wp.y * 0.01), 6.2831853) - 250.0;
-  vec2 p2 = mod(wp.xz * 0.06 + vec2(1.7, 3.1), 6.2831853) - 250.0;
-  return clamp(causticTile(p1, uTime * 0.32) * 0.65 + causticTile(p2, uTime * 0.25 + 2.0) * 0.45, 0.0, 1.6);
+  vec2 a = wp.xz * 0.01353 + vec2(wp.y * 0.0016);
+  vec2 b = wp.xz * 0.00955 + vec2(0.27, 0.49);
+  return (texture2D(uCausticTex, a).r * 0.65 + texture2D(uCausticTex, b).g * 0.45) * 1.6;
 }
 `;
 const SWAY_FN = /* glsl */`
@@ -269,6 +278,31 @@ const WORLD_VARYINGS = /* glsl */`
   }
 `;
 
+// Caustic bake: a small tiling texture redrawn every frame; R and G hold two layers at different speeds
+const caustic = (() => {
+  const size = Q.causticRes;
+  const rt = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false });
+  rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping;
+  rt.texture.generateMipmaps = false;
+  rt.texture.minFilter = rt.texture.magFilter = THREE.LinearFilter;
+  const sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { uTime: U.uTime },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: CAUSTIC_GEN + `
+      uniform float uTime; varying vec2 vUv;
+      void main(){
+        vec2 p = vUv * 6.2831853 - 250.0;
+        float a = causticTile(p, uTime * 0.32);
+        float b = causticTile(p, uTime * 0.25 + 2.0);
+        gl_FragColor = vec4(min(a, 1.6) / 1.6, min(b, 1.6) / 1.6, 0.0, 1.0);
+      }`,
+    depthTest: false, depthWrite: false,
+  })));
+  U.uCausticTex.value = rt.texture;
+  return { update() { renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(null); } };
+})();
+
 let patchId = 0;
 function patch(mat, { caustic = 1.0, sway = 0, fish = false } = {}) {
   const id = 'p' + (patchId++);
@@ -276,6 +310,7 @@ function patch(mat, { caustic = 1.0, sway = 0, fish = false } = {}) {
   mat.userData.sway = swayU;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = U.uTime;
+    sh.uniforms.uCausticTex = U.uCausticTex;
     sh.uniforms.uSway = swayU;
     sh.uniforms.uCaustic = { value: caustic };
     let pre = 'uniform float uTime;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\n';
@@ -364,6 +399,7 @@ const sandTex = canvasTex(1024, 1024, (g, w, h) => {
   geo.computeVertexNormals();
   const mat = patch(new THREE.MeshStandardMaterial({ map: sandTex, vertexColors: true, roughness: 1, metalness: 0 }), { caustic: 1.15 });
   const ground = new THREE.Mesh(geo, mat);
+  ground.userData.cat = 'ground';
   ground.receiveShadow = true;
   scene.add(ground);
 
@@ -441,6 +477,7 @@ const ROCKS = [
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, rockMat);
+    m.userData.cat = 'rocks';
     const by = groundY(rk.x, rk.z) + rk.sy * 0.12;
     m.position.set(rk.x, by, rk.z);
     m.rotation.set(rk.tilt * 0.5, rk.ry, rk.tilt);
@@ -511,6 +548,7 @@ const woodPoints = [];  // places on the wood where epiphytes can sit
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const wood = new THREE.Mesh(g, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), { caustic: 0.9 }));
   wood.castShadow = wood.receiveShadow = true;
+  wood.userData.cat = 'wood';
   scene.add(wood);
   footprints.push({ x: 27, z: -8, r: 4 });
 }
@@ -593,7 +631,7 @@ function bladeGeometry(segs, w, curve, twist = 0) {
 class InstanceBuilder {
   constructor() { this.m = []; this.c = []; this.b = []; }
   add(mat4, color, base) { this.m.push(mat4.clone()); this.c.push(color.clone()); this.b.push(base); }
-  build(geo, mat, sway) {
+  build(geo, mat, cat) {
     const n = this.m.length;
     if (!n) return null;
     const mesh = new THREE.InstancedMesh(geo, mat, n);
@@ -602,6 +640,7 @@ class InstanceBuilder {
     geo.setAttribute('aBase', new THREE.InstancedBufferAttribute(base, 1));
     mesh.receiveShadow = !!Q.shadow;
     mesh.frustumCulled = false;
+    mesh.userData.cat = cat || 'plants';
     scene.add(mesh);
     return mesh;
   }
@@ -628,7 +667,7 @@ const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new
     ib.add(M4, C, y);
   }
   const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.75 }), { sway: 3.0, caustic: 0.8 });
-  ib.build(bladeGeometry(3, 0.11, 0.18), mat);
+  ib.build(bladeGeometry(3, 0.11, 0.18), mat, 'carpet');
 }
 
 // --- Background: Vallisneria ---------------------------------------------------
@@ -645,7 +684,7 @@ const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new
     ib.add(M4, C, y);
   }
   const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.6, emissive: '#0c1a08' }), { sway: 1.0, caustic: 0.6 });
-  ib.build(bladeGeometry(14, 0.75, 1.0, 0), mat);
+  ib.build(bladeGeometry(14, 0.75, 1.0, 0), mat, 'vall');
 }
 
 // --- Stem plants (Rotala), leaves for epiphytes and Cryptocoryne ---------------
@@ -744,8 +783,8 @@ const lanceLeaves = new InstanceBuilder();
 }
 {
   const leafMat = (tex) => patch(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55, emissive: '#16240c' }), { sway: 1.0, caustic: 0.7 });
-  ovalLeaves.build(leafGeometry(), leafMat(leafTexture('oval')));
-  lanceLeaves.build(leafGeometry(), leafMat(leafTexture('lance')));
+  ovalLeaves.build(leafGeometry(), leafMat(leafTexture('oval')), 'leaves');
+  lanceLeaves.build(leafGeometry(), leafMat(leafTexture('lance')), 'leaves');
 }
 
 // ============================================================================
@@ -753,7 +792,7 @@ const lanceLeaves = new InstanceBuilder();
 // ============================================================================
 {
   const surf = new THREE.Mesh(new THREE.PlaneGeometry(TW + 2, TD + 2), new THREE.ShaderMaterial({
-    uniforms: { uTime: U.uTime },
+    uniforms: { uTime: U.uTime, uCausticTex: U.uCausticTex },
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: `varying vec3 vWPos; varying vec3 vWNorm; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vWPos=w.xyz; vWNorm=vec3(0.0,-1.0,0.0); gl_Position=projectionMatrix*viewMatrix*w; }`,
     fragmentShader: CAUSTIC_FN + `
@@ -792,7 +831,7 @@ if (Q.rays) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(R(6, 14), 52), rayMat(R(0, 100)));
     m.position.set(R(-38, 38), SURF - 22, R(-14, 10));
     m.rotation.set(0, R(-0.4, 0.4), R(-0.18, -0.06));
-    scene.add(m); rays.push(m);
+    m.userData.cat = 'rays'; scene.add(m); rays.push(m);
   }
 }
 
@@ -1084,7 +1123,7 @@ class School {
     const finMat = patch(new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.4, alphaTest: 0.02 }), { fish: true, caustic: 0.5 });
     this.body = new THREE.InstancedMesh(attrs(fishBodyGeometry(sp, F)), bodyMat, sp.max);
     this.fins = new THREE.InstancedMesh(attrs(fishCardGeometry(F)), finMat, sp.max);
-    for (const m of [this.body, this.fins]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; scene.add(m); }
+    for (const m of [this.body, this.fins]) { m.userData.cat = 'fish'; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; scene.add(m); }
     this.fish = [];
   }
   setCount(n) {
@@ -1256,7 +1295,9 @@ function updateFish(dt, time) {
 // ============================================================================
 let composer = null;
 if (Q.bloom) {
-  composer = new EffectComposer(renderer);
+  const rt = new THREE.WebGLRenderTarget(innerWidth * pixelRatio(), innerHeight * pixelRatio(), { type: THREE.HalfFloatType, samples: Q.msaa });
+  composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(pixelRatio());
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.28, 0.5, 0.88));
   composer.addPass(new OutputPass());
@@ -1291,6 +1332,9 @@ const panel = document.getElementById('panel'), showBtn = document.getElementByI
   const optFps = document.getElementById('optFps'), optPar = document.getElementById('optParallax');
   if (store('aq.fps') === '0') optFps.checked = false;
   if (store('aq.parallax') === '0') optPar.checked = false;
+  const optAuto = document.getElementById('optAutoRes');
+  if (store('aq.autores') === '0' || new URLSearchParams(location.search).get('autores') === '0') optAuto.checked = false;
+  optAuto.addEventListener('change', () => store('aq.autores', optAuto.checked ? '1' : '0'));
   const applyFps = () => { fpsEl.style.display = optFps.checked ? '' : 'none'; store('aq.fps', optFps.checked ? '1' : '0'); };
   optFps.addEventListener('change', applyFps); applyFps();
   optPar.addEventListener('change', () => store('aq.parallax', optPar.checked ? '1' : '0'));
@@ -1321,12 +1365,56 @@ canvas.addEventListener('pointerdown', (e) => {
   startle.t = clock.elapsedTime;
 });
 
-addEventListener('resize', () => {
+function applySize() {
   renderer.setPixelRatio(pixelRatio());
   renderer.setSize(innerWidth, innerHeight, false);
   if (composer) { composer.setPixelRatio(pixelRatio()); composer.setSize(innerWidth, innerHeight); }
-  fitCamera();
-});
+}
+addEventListener('resize', () => { applySize(); fitCamera(); });
+
+// Automatic resolution: lowers the render scale when the frame rate drops, raises it again when there is headroom
+const autoRes = { acc: 0, frames: 0, lastDown: -10 };
+function autoResolution(dt, time) {
+  const on = document.getElementById('optAutoRes').checked;
+  if (!on) { if (resScale !== 1) { resScale = 1; applySize(); } return; }
+  if (document.hidden || dt > 1.0) { autoRes.acc = autoRes.frames = 0; return; }   // ignore stalls and background tabs
+  autoRes.acc += dt; autoRes.frames++;
+  if (autoRes.acc < 1.5) return;
+  const fps = autoRes.frames / autoRes.acc;
+  autoRes.acc = autoRes.frames = 0;
+  let next = resScale;
+  if (fps < 45) { next = Math.max(0.5, resScale * clamp(fps / 52, 0.7, 0.95)); autoRes.lastDown = time; }
+  else if (fps > 57 && time - autoRes.lastDown > 4) next = Math.min(1, resScale * 1.08);
+  if (Math.abs(next - resScale) > 0.01) { resScale = next; applySize(); }
+}
+
+// ============================================================================
+// Debug benchmark (?debug): times the simulation and the GPU separately
+// ============================================================================
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__aq = {
+    bench(n = 20, hide = [], opts = {}) {
+      const gl = renderer.getContext();
+      const hidden = [];
+      scene.traverse((o) => { if (hide.includes(o.userData.cat) && o.visible) { o.visible = false; hidden.push(o); } });
+      const sh = renderer.shadowMap.enabled;
+      if (opts.noShadow) renderer.shadowMap.enabled = false;
+      const draw = () => { caustic.update(); if (composer && !opts.noBloom) composer.render(); else renderer.render(scene, camera); };
+      draw(); gl.finish();
+      let tu = 0, tr = 0;
+      for (let i = 0; i < n; i++) {
+        const t0 = performance.now();
+        updateFish(1 / 60, clock.elapsedTime + i / 60);
+        const t1 = performance.now();
+        draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        tr += performance.now() - t1; tu += t1 - t0;
+      }
+      for (const o of hidden) o.visible = true;
+      renderer.shadowMap.enabled = sh;
+      return { update: +(tu / n).toFixed(2), render: +(tr / n).toFixed(1), calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+    },
+  };
+}
 
 // ============================================================================
 // Main loop
@@ -1337,11 +1425,13 @@ let fpsAcc = 0, fpsFrames = 0;
 const pPos = particles.geometry.attributes.position;
 
 function frame() {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
   const time = clock.elapsedTime;
   U.uTime.value = time;
 
   updateFish(dt, time);
+  autoResolution(rawDt, time);
 
   // drifting particles
   for (let i = 0; i < pPos.count; i++) {
@@ -1375,10 +1465,15 @@ function frame() {
   camera.position.set(camBase.x + camOff.x, camBase.y + camOff.y, camBase.z);
   camera.lookAt(camLook);
 
+  caustic.update();
   if (composer) composer.render(); else renderer.render(scene, camera);
 
-  fpsAcc += dt; fpsFrames++;
-  if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsFrames / fpsAcc)} fps · ${QUALITY[qKey].label}`; fpsAcc = 0; fpsFrames = 0; }
+  fpsAcc += rawDt; fpsFrames++;
+  if (fpsAcc > 0.5) {
+    const db = renderer.getDrawingBufferSize(new THREE.Vector2());
+    fpsEl.textContent = `${Math.round(fpsFrames / fpsAcc)} fps · ${QUALITY[qKey].label} · ${db.x}×${db.y}` + (resScale < 0.995 ? ` (${Math.round(resScale * 100)} %)` : '');
+    fpsAcc = 0; fpsFrames = 0;
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

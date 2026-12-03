@@ -2,7 +2,7 @@
 
 A virtual planted aquarium that runs in the browser: a nature-aquarium style tank with stones, spiderwood, live plants and schooling fish, all in a single HTML file.
 
-**Version:** v0.1 (first prototype)
+**Version:** v0.2
 
 **Live:** https://droogia.github.io/aquarium/
 
@@ -27,14 +27,16 @@ The panel fades out after a few seconds without mouse movement, and the cursor h
 
 Pick a preset from the panel; the page reloads with the new setting. You can also add it to the address, e.g. `index.html?q=low`. The last choice is remembered.
 
-| Preset | Resolution | Shadows | Bloom | Light rays | Plants |
-|---|---|---|---|---|---|
-| Low | 75 % | off | off | off | sparse |
-| Medium | 100 % (max 1×) | 1024 | on | on | normal |
-| High | up to 1.5× | 2048 | on | on | dense |
-| Ultra | up to 2× | 4096 | on | on | very dense |
+| Preset | Resolution | Antialiasing | Shadows | Bloom | Light rays | Plants |
+|---|---|---|---|---|---|---|
+| Low | 75 % | off | off | off | off | sparse |
+| Medium | 100 % (max 1×) | MSAA 2× | 1024 | on | on | normal |
+| High | up to 1.5× | MSAA 4× | 2048 | on | on | dense |
+| Ultra | up to 2× | MSAA 4× | 4096 | on | on | very dense |
 
-The FPS counter in the bottom-right corner shows the current frame rate and preset.
+**Automatic resolution** (on by default, checkbox in the panel) lowers the render resolution, down to 50 %, when the frame rate drops below about 45 fps, and raises it again when there is headroom. Turn it off to always render at the preset's full resolution; `?autores=0` in the address does the same.
+
+The FPS counter in the bottom-right corner shows the frame rate, the preset, the actual render size and, when automatic resolution has lowered it, the current scale.
 
 ## Fish
 
@@ -63,6 +65,12 @@ The number of each species is set with the sliders and remembered.
 - Caustics, plant sway and fish swimming are shader patches on the standard Three.js materials.
 
 ## Changelog
+
+### v0.2
+- Performance: caustics are drawn once per frame into a small tiling texture instead of being computed for every pixel (about 30 % less GPU work in tests).
+- Antialiasing now actually works with bloom on (MSAA in the bloom buffer: 2× Medium, 4× High/Ultra); before it was applied to the canvas, where it had no effect but still cost time.
+- Automatic resolution to keep the frame rate up.
+- FPS counter fixed: it could not show values below 20 fps; it now also shows the render size.
 
 ### v0.1
 - First prototype: tank, hardscape, plants, 5 fish species, quality presets, panel.
