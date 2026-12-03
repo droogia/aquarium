@@ -84,7 +84,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const VERSION = 'v0.2';
+const VERSION = 'v0.2.1';
 document.getElementById('ver').textContent = VERSION;
 
 // ============================================================================
@@ -851,7 +851,7 @@ const bubbles = { mesh: null, s: [] };
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix*instanceMatrix*vec4(position,1.0); vN = normalize(normalMatrix*mat3(instanceMatrix)*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `varying vec3 vN; varying vec3 vV; void main(){ float f = 1.0-abs(dot(vN,vV)); float sp = pow(max(dot(vN, normalize(vec3(0.3,0.8,0.5))),0.0), 24.0); gl_FragColor = vec4(vec3(0.92,0.98,1.0)+sp, pow(f,2.0)*0.85+0.06+sp); }`,
+    fragmentShader: `varying vec3 vN; varying vec3 vV; void main(){ float f = 1.0-abs(dot(vN,vV)); float sp = pow(max(dot(vN, normalize(vec3(0.3,0.8,0.5))),0.0), 24.0); gl_FragColor = vec4(min(vec3(0.92,0.98,1.0) + sp, vec3(1.5)), clamp(pow(f,2.0)*0.85 + 0.06 + sp, 0.0, 1.0)); }`,
   });
   bubbles.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), mat, n);
   bubbles.mesh.frustumCulled = false;
@@ -1393,6 +1393,18 @@ function autoResolution(dt, time) {
 // ============================================================================
 if (new URLSearchParams(location.search).has('debug')) {
   window.__aq = {
+    info() {
+      const v = new THREE.Vector4(); renderer.getViewport(v);
+      const db = renderer.getDrawingBufferSize(new THREE.Vector2());
+      const out = { dpr: devicePixelRatio, pr: renderer.getPixelRatio(), resScale, db: [db.x, db.y], viewport: [v.z, v.w], canvas: [canvas.width, canvas.height] };
+      if (composer) {
+        out.rt1 = [composer.renderTarget1.width, composer.renderTarget1.height];
+        out.rt2 = [composer.renderTarget2.width, composer.renderTarget2.height];
+        out.cw = [composer._width, composer._height, composer._pixelRatio];
+        const bp = composer.passes[1]; out.bloom = [bp.resolution.x, bp.resolution.y, bp.renderTargetBright.width];
+      }
+      return out;
+    },
     bench(n = 20, hide = [], opts = {}) {
       const gl = renderer.getContext();
       const hidden = [];

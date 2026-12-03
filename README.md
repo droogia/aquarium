@@ -2,7 +2,7 @@
 
 A virtual planted aquarium that runs in the browser: a nature-aquarium style tank with stones, spiderwood, live plants and schooling fish, all in a single HTML file.
 
-**Version:** v0.2
+**Version:** v0.2.1
 
 **Live:** https://droogia.github.io/aquarium/
 
@@ -65,6 +65,9 @@ The number of each species is set with the sliders and remembered.
 - Caustics, plant sway and fish swimming are shader patches on the standard Three.js materials.
 
 ## Changelog
+
+### v0.2.1
+- Fix: black or white flickering areas with bloom on, worst at reduced resolution. The bubble shader could output an opacity above 1, which produced negative colours that the bloom spread over the screen and turned black (NaN).
 
 ### v0.2
 - Performance: caustics are drawn once per frame into a small tiling texture instead of being computed for every pixel (about 30 % less GPU work in tests).
