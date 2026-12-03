@@ -2,7 +2,7 @@
 
 A virtual planted aquarium that runs in the browser: a nature-aquarium style tank with stones, spiderwood, live plants and schooling fish, all in a single HTML file.
 
-**Version:** v0.3
+**Version:** v0.4
 
 **Live:** https://droogia.github.io/aquarium/
 
@@ -65,6 +65,14 @@ The number of each species is set with the sliders and remembered.
 - Caustics, plant sway and fish swimming are shader patches on the standard Three.js materials.
 
 ## Changelog
+
+### v0.4
+- Stones: fine-grain surface detail (triplanar, no UVs needed), dark grooves and light ridges instead of blotches, thin calcite veins.
+- Wood: the same grain detail.
+- Vallisneria planted in clumps with gaps and widely varying heights instead of a uniform wall.
+- Rotala: larger, more open leaves with pink (red group) or lime (green group) tips.
+- Leaves, Vallisneria and hairgrass let some light through (brighter, less flat against the backlit background).
+- Lighting: stronger sun, less flat fill light; substrate darkens softly around stones and wood.
 
 ### v0.3
 - Fish look: physical material with thin-film iridescence (strongest on the neon/cardinal stripe and silver flanks), light clearcoat, lighting that follows the swimming bend, double-resolution textures with fin rays, scales, pigment dots, lateral line and a lighter belly.

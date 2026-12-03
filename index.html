@@ -84,7 +84,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const VERSION = 'v0.3';
+const VERSION = 'v0.4';
 document.getElementById('ver').textContent = VERSION;
 
 // ============================================================================
@@ -136,6 +136,7 @@ function groundY(x, z) {
   y += fbm3(x * 0.07, 3.3, z * 0.07, 3) * 0.9;
   return y;
 }
+let groundGeo = null;
 function sandFactor(x, z) { return smooth(10, 15, z + fbm3(x * 0.06, 9.1, z * 0.06, 3) * 4); }
 
 // ============================================================================
@@ -186,7 +187,7 @@ function fitCamera() {
 fitCamera();
 
 // Lights
-const sun = new THREE.DirectionalLight('#fff3e2', 2.0);
+const sun = new THREE.DirectionalLight('#fff3e2', 2.7);
 sun.position.set(12, 110, 25);
 sun.target.position.set(0, 0, 0);
 scene.add(sun, sun.target);
@@ -202,8 +203,8 @@ if (Q.shadow) {
   scene.environment = ENV;
   scene.environmentIntensity = 0.12;
 }
-scene.add(new THREE.HemisphereLight('#bfe2f0', '#3a3020', 0.55));
-scene.add(new THREE.AmbientLight('#406870', 0.35));
+scene.add(new THREE.HemisphereLight('#bfe2f0', '#2a2418', 0.38));
+scene.add(new THREE.AmbientLight('#406870', 0.18));
 
 // ============================================================================
 // Shared shader patches: caustics, plant sway, fish swimming
@@ -313,8 +314,50 @@ const caustic = (() => {
   return { update() { renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(null); } };
 })();
 
+// Triplanar fine-grain detail for stone and wood (no UVs needed)
+const GRAIN_FN = /* glsl */`
+uniform sampler2D uGrainTex;
+uniform float uGrainK;
+uniform float uGrainScale;
+vec4 triGrain() {
+  vec3 bw = pow(abs(vWNorm), vec3(4.0)); bw /= dot(bw, vec3(1.0));
+  vec4 gx = texture2D(uGrainTex, vWPos.zy * uGrainScale);
+  vec4 gy = texture2D(uGrainTex, vWPos.xz * uGrainScale);
+  vec4 gz = texture2D(uGrainTex, vWPos.xy * uGrainScale);
+  vec3 px = gx.xyz * 2.0 - 1.0, py = gy.xyz * 2.0 - 1.0, pz = gz.xyz * 2.0 - 1.0;
+  vec3 pw = bw.x * vec3(0.0, px.y, px.x) + bw.y * vec3(py.x, 0.0, py.y) + bw.z * vec3(pz.x, pz.y, 0.0);
+  return vec4(pw, bw.x * gx.w + bw.y * gy.w + bw.z * gz.w);
+}
+`;
+// Tileable grain texture: RGB = normal from a height field, A = height
+U.uGrainTex = { value: (() => {
+  const N = 256, h = new Float32Array(N * N), r = mulberry32(4242);
+  const splat = (cx, cy, rad, amp) => {
+    const R2 = rad * rad;
+    for (let y = -Math.ceil(rad); y <= Math.ceil(rad); y++) for (let x = -Math.ceil(rad); x <= Math.ceil(rad); x++) {
+      const d2 = x * x + y * y; if (d2 > R2) continue;
+      const i = ((cy + y + N) % N) * N + ((cx + x + N) % N);
+      h[i] += amp * (1 - d2 / R2);
+    }
+  };
+  for (let i = 0; i < 9000; i++) splat((r() * N) | 0, (r() * N) | 0, 1 + r() * r() * 7, r() - 0.45);
+  let lo = 1e9, hi = -1e9; for (const v of h) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const at = (xx, yy) => h[((yy + N) % N) * N + ((xx + N) % N)];
+    const dx = (at(x + 1, y) - at(x - 1, y)) * 0.6, dy = (at(x, y + 1) - at(x, y - 1)) * 0.6;
+    const l = Math.hypot(dx, dy, 1), i = (y * N + x) * 4;
+    data[i] = (-dx / l * 0.5 + 0.5) * 255; data[i + 1] = (-dy / l * 0.5 + 0.5) * 255; data[i + 2] = (1 / l * 0.5 + 0.5) * 255;
+    data[i + 3] = (h[y * N + x] - lo) / (hi - lo) * 255;
+  }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+})() };
+
 let patchId = 0;
-function patch(mat, { caustic = 1.0, sway = 0, fish = false } = {}) {
+function patch(mat, { caustic = 1.0, sway = 0, fish = false, grain = 0, grainScale = 0.35, trans = 0 } = {}) {
   const id = 'p' + (patchId++);
   const swayU = { value: sway };
   mat.userData.sway = swayU;
@@ -323,6 +366,10 @@ function patch(mat, { caustic = 1.0, sway = 0, fish = false } = {}) {
     sh.uniforms.uCausticTex = U.uCausticTex;
     sh.uniforms.uSway = swayU;
     sh.uniforms.uCaustic = { value: caustic };
+    sh.uniforms.uGrainTex = U.uGrainTex;
+    sh.uniforms.uGrainK = { value: grain };
+    sh.uniforms.uGrainScale = { value: grainScale };
+    sh.uniforms.uTrans = { value: trans };
     let pre = 'uniform float uTime;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\n';
     if (sway) pre += SWAY_FN;
     if (fish) pre += FISH_FN;
@@ -331,7 +378,12 @@ function patch(mat, { caustic = 1.0, sway = 0, fish = false } = {}) {
     sh.vertexShader = pre + vs
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (sway ? SWAY_VERT : '') + (fish ? FISH_VERT : ''))
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + WORLD_VARYINGS);
-    sh.fragmentShader = 'uniform float uCaustic;\n' + CAUSTIC_FN + sh.fragmentShader.replace('#include <opaque_fragment>', /* glsl */`
+    let fs = sh.fragmentShader;
+    if (grain) fs = fs
+      .replace('#include <color_fragment>', '#include <color_fragment>\n  vec4 grainV = triGrain(); diffuseColor.rgb *= 0.78 + 0.44 * grainV.w;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(normal + mat3(viewMatrix) * grainV.xyz * uGrainK);');
+    sh.fragmentShader = 'uniform float uCaustic;\nuniform float uTrans;\n' + CAUSTIC_FN + (grain ? GRAIN_FN : '') + fs.replace('#include <opaque_fragment>', /* glsl */`
+      outgoingLight += diffuseColor.rgb * uTrans;     // light passing through thin leaves
       {
         float up = clamp(vWNorm.y * 0.75 + 0.35, 0.0, 1.0);
         float depthF = clamp(1.0 - (${SURF.toFixed(1)} - vWPos.y) / 70.0, 0.35, 1.0);
@@ -409,6 +461,7 @@ const sandTex = canvasTex(1024, 1024, (g, w, h) => {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.computeVertexNormals();
+  groundGeo = geo;
   const mat = patch(new THREE.MeshStandardMaterial({ map: sandTex, vertexColors: true, roughness: 1, metalness: 0 }), { caustic: 1.15 });
   const ground = new THREE.Mesh(geo, mat);
   ground.userData.cat = 'ground';
@@ -454,9 +507,9 @@ const ROCKS = [
   { x: 20,  z: -1,  sx: 2.6, sy: 3.2, sz: 2.3, ry: 1.4,  tilt: 0.1,  seed: 8 },
 ];
 {
-  const rockMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), { caustic: 1.0 });
+  const rockMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }), { caustic: 1.0, grain: 0.55, grainScale: 0.45 });
   const v = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color();
-  const dark = new THREE.Color('#1e2224'), light = new THREE.Color('#7f8587'), vein = new THREE.Color('#c9cbc6'), algae = new THREE.Color('#9aa978');
+  const dark = new THREE.Color('#2a2f32'), light = new THREE.Color('#70777a'), vein = new THREE.Color('#c9cbc6'), algae = new THREE.Color('#9aa978');
   for (const rk of ROCKS) {
     let g = new THREE.IcosahedronGeometry(1, Q.rockDetail);
     g.deleteAttribute('normal'); g.deleteAttribute('uv');
@@ -481,8 +534,8 @@ const ROCKS = [
       if (v.y < -rk.sy * 0.25) v.y = -rk.sy * 0.25 + (v.y + rk.sy * 0.25) * 0.15;
       pos.setXYZ(i, v.x, v.y, v.z);
       const t = 0.5 + 0.5 * fbm3(v.x * 0.35 + S, v.y * 0.2, v.z * 0.35, 3);
-      c.copy(dark).lerp(light, clamp(0.25 + t * 0.7 + rid * 2.2, 0, 1));
-      if (Math.abs(vnoise3(v.x * 0.45 + S, v.y * 0.12, v.z * 0.45)) < 0.06) c.lerp(vein, 0.7);
+      c.copy(dark).lerp(light, clamp(0.55 + (t - 0.5) * 0.35 + rid * 1.6, 0, 1));   // grooves dark, ridges light, little blotching
+      { const vn = Math.abs(vnoise3(v.x * 0.5 + S, v.y * 0.16, v.z * 0.5)); if (vn < 0.022) c.lerp(vein, 0.55 * (1 - vn / 0.022)); }   // thin calcite veins
       if (n.y > 0.55) c.lerp(algae, (n.y - 0.55) * 0.6);
       col.set([c.r, c.g, c.b], i * 3);
     }
@@ -558,11 +611,23 @@ const woodPoints = [];  // places on the wood where epiphytes can sit
     col.set([c.r, c.g, c.b], i * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const wood = new THREE.Mesh(g, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), { caustic: 0.9 }));
+  const wood = new THREE.Mesh(g, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), { caustic: 0.9, grain: 0.45, grainScale: 0.6 }));
   wood.castShadow = wood.receiveShadow = true;
   wood.userData.cat = 'wood';
   scene.add(wood);
   footprints.push({ x: 27, z: -8, r: 4 });
+}
+// Contact darkening on the substrate around stones and wood (cheap ambient occlusion)
+{
+  const pos = groundGeo.attributes.position, col = groundGeo.attributes.color;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    let occ = 0;
+    for (const f of footprints) { const d = Math.hypot(x - f.x, z - f.z) / (f.r * 1.6); occ = Math.max(occ, 1 - smooth(0.45, 1.0, d)); }
+    const k = 1 - 0.55 * occ;
+    col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k);
+  }
+  col.needsUpdate = true;
 }
 function inHardscape(x, z, pad = 0) {
   for (const f of footprints) if ((x - f.x) ** 2 + (z - f.z) ** 2 < (f.r + pad) ** 2) return true;
@@ -678,24 +743,27 @@ const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new
     C.setHSL(0.25 + R(-0.03, 0.03), 0.55, 0.30 + R(-0.06, 0.08));
     ib.add(M4, C, y);
   }
-  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.75 }), { sway: 3.0, caustic: 0.8 });
+  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.75 }), { sway: 3.0, caustic: 0.8, trans: 0.08 });
   ib.build(bladeGeometry(3, 0.11, 0.18), mat, 'carpet');
 }
 
 // --- Background: Vallisneria ---------------------------------------------------
 {
   const ib = new InstanceBuilder();
+  // planted in clumps with gaps between them; heights vary a lot
+  const clumps = []; for (let x = XMIN + 3; x < XMAX - 2; x += R(5, 11)) if (rng() < 0.75) clumps.push({ x, z: R(ZBACK + 1.5, ZBACK + 4.5), tall: R(0.45, 1) });
   for (let i = 0; i < Q.vall; i++) {
-    const x = R(XMIN + 1, XMAX - 1), z = R(ZBACK + 0.8, ZBACK + 5);
+    const cl = clumps[(rng() * clumps.length) | 0];
+    const x = clamp(cl.x + R(-2.2, 2.2), XMIN + 1, XMAX - 1), z = clamp(cl.z + R(-1.5, 1.5), ZBACK + 0.6, ZBACK + 6);
     if (inHardscape(x, z, 0.5)) continue;
     const y = groundY(x, z) - 0.2;
-    const h = Math.min(R(20, 40), SURF - 1.5 - y);
+    const h = Math.min(R(8, 40) * cl.tall, SURF - 1.5 - y);
     EU.set(R(-0.15, 0.2), R(0, Math.PI * 2), R(-0.15, 0.15));
     M4.compose(V3.set(x, y, z), QT.setFromEuler(EU), SC.set(R(0.7, 1.4), h, h * R(0.03, 0.3)));
-    C.setHSL(0.22 + R(-0.04, 0.05), 0.5, 0.24 + R(-0.06, 0.1));
+    C.setHSL(0.23 + R(-0.04, 0.05), 0.5, 0.26 + R(-0.06, 0.1));
     ib.add(M4, C, y);
   }
-  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.6, emissive: '#0c1a08' }), { sway: 1.0, caustic: 0.6 });
+  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.6 }), { sway: 1.0, caustic: 0.6, trans: 0.22 });
   ib.build(bladeGeometry(14, 0.75, 1.0, 0), mat, 'vall');
 }
 
@@ -721,8 +789,8 @@ const lanceLeaves = new InstanceBuilder();
       const qStem = new THREE.Quaternion().setFromEuler(lean);
       M4.compose(V3.set(x, y, z), qStem, SC.set(1, h, 1));
       stems.add(M4, C.setHSL(0.22, 0.4, 0.35), y);
-      if (gp.red) { base.setHSL(0.25, 0.45, 0.3); tip.setHSL(0.0 + R(0, 0.04), 0.7, 0.45); }
-      else { base.setHSL(0.27, 0.5, 0.26); tip.setHSL(0.19, 0.65, 0.45); }
+      if (gp.red) { base.setHSL(0.24, 0.5, 0.32); tip.setHSL(0.96 + R(0, 0.05), 0.65, 0.6); }
+      else { base.setHSL(0.27, 0.55, 0.3); tip.setHSL(0.2, 0.7, 0.52); }
       const nodes = Math.max(10, Math.floor(Q.leavesPerStem / 2));
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(qStem);
       for (let k = 1; k <= nodes; k++) {
@@ -730,10 +798,10 @@ const lanceLeaves = new InstanceBuilder();
         const p = new THREE.Vector3(x, y, z).addScaledVector(up, h * f);
         for (const side of [0, Math.PI]) {
           QA.setFromAxisAngle(AY, k * 1.57 + side + R(-0.2, 0.2));
-          QB.setFromAxisAngle(AX, lerp(1.3, 0.75, f));
+          QB.setFromAxisAngle(AX, lerp(1.4, 0.95, f));
           QT.copy(qStem).multiply(QA).multiply(QB);
-          const L = lerp(1.9, 1.15, f) * R(0.85, 1.15);
-          M4.compose(p, QT, SC.set(L * 0.5, L, L * 0.5));
+          const L = lerp(2.3, 1.5, f) * R(0.85, 1.15);
+          M4.compose(p, QT, SC.set(L * 0.62, L, L * 0.62));
           C.copy(base).lerp(tip, Math.pow(f, 1.3));
           ovalLeaves.add(M4, C, y);
         }
@@ -794,7 +862,7 @@ const lanceLeaves = new InstanceBuilder();
   }
 }
 {
-  const leafMat = (tex) => patch(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55, emissive: '#16240c' }), { sway: 1.0, caustic: 0.7 });
+  const leafMat = (tex) => patch(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55 }), { sway: 1.0, caustic: 0.7, trans: 0.18 });
   ovalLeaves.build(leafGeometry(), leafMat(leafTexture('oval')), 'leaves');
   lanceLeaves.build(leafGeometry(), leafMat(leafTexture('lance')), 'leaves');
 }
