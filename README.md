@@ -2,7 +2,7 @@
 
 A virtual planted aquarium that runs in the browser: a nature-aquarium style tank with stones, spiderwood, live plants and schooling fish, all in a single HTML file.
 
-**Version:** v0.5
+**Version:** v0.6
 
 **Live:** https://droogia.github.io/aquarium/
 
@@ -55,6 +55,7 @@ The number of each species is set with the sliders and remembered.
 - Dwarf hairgrass carpet, Vallisneria background, red and green Rotala stem groups
 - Anubias, Java fern and Cryptocoryne
 - Seiryu-style stones and branchy spiderwood
+- Air pump: an air stone with its airline and a stream of bubbles; a CO2 diffuser gives a finer mist
 - Aquasoil with the carpet running up to the front glass
 
 ## How it is made
@@ -65,6 +66,12 @@ The number of each species is set with the sliders and remembered.
 - Caustics, plant sway and fish swimming are shader patches on the standard Three.js materials.
 
 ## Changelog
+
+### v0.6
+- Driftwood: branches bend gradually with occasional kinks instead of running straight; bushier branching; bark texture along each branch (also used as relief), weathered lighter tops, darker undersides and base, algae patches.
+- Stem plants rebuilt: curved stems leaning outwards in a domed bush, side shoots, irregular leaf pairs (angle, size, colour), sparse and yellowing old leaves low down, rounder leaf shape.
+- Stones: two layers of surface detail at about twice the strength, plus small pits in the shape.
+- New: air pump with air stone, airline tube and a stream of larger bubbles that widen and grow as they rise.
 
 ### v0.5
 - New look, modelled on display-tank photography: deep-blue water and background, strong light from above, little fill light, light fading towards the bottom and into the distance, stronger caustics and bloom.
