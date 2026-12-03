@@ -2,7 +2,7 @@
 
 A virtual planted aquarium that runs in the browser: a nature-aquarium style tank with stones, spiderwood, live plants and schooling fish, all in a single HTML file.
 
-**Version:** v0.4
+**Version:** v0.4.1
 
 **Live:** https://droogia.github.io/aquarium/
 
@@ -65,6 +65,10 @@ The number of each species is set with the sliders and remembered.
 - Caustics, plant sway and fish swimming are shader patches on the standard Three.js materials.
 
 ## Changelog
+
+### v0.4.1
+- Fix: Corydoras going up for air could point straight up or down; the pitch angle is now really limited, and they take a diagonal path to the surface.
+- Fix: fish in tight schools overlapped each other; spacing now matches body size.
 
 ### v0.4
 - Stones: fine-grain surface detail (triplanar, no UVs needed), dark grooves and light ridges instead of blotches, thin calcite veins.

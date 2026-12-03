@@ -84,7 +84,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const VERSION = 'v0.4';
+const VERSION = 'v0.4.1';
 document.getElementById('ver').textContent = VERSION;
 
 // ============================================================================
@@ -950,21 +950,21 @@ const SPECIES = [
   { id: 'neon', name: 'Neon tetra', latin: 'Paracheirodon innesi', size: 3.2, def: 24, max: 80, prof: TETRA,
     tail: { len: .27, h: .16, fork: .5 }, dorsal: { s0: .42, s1: .55, h: .13 }, anal: { s0: .55, s1: .82, h: .08 }, pelvic: { s: .4, h: .07 }, adipose: true,
     body: ['#6e7c6b', '#aab2a4', '#e6e4da'], fin: 'rgba(225,232,236,0.20)', pattern: 'neon', irid: 0.9, eye: { s: .1, r: .034, iris: '#9fb4c8' },
-    speed: [3.5, 8], band: [0.35, 0.75], soc: { sep: 2.0, ali: 1.0, coh: 0.7, rad: 9 }, amp: .075, agility: 14 },
+    speed: [3.5, 8], band: [0.35, 0.75], soc: { sep: 2.4, ali: 1.0, coh: 0.7, rad: 9 }, amp: .075, agility: 14 },
   { id: 'cardinal', name: 'Cardinal tetra', latin: 'Paracheirodon axelrodi', size: 4.0, def: 0, max: 80, prof: TETRA,
     tail: { len: .27, h: .16, fork: .5 }, dorsal: { s0: .42, s1: .55, h: .13 }, anal: { s0: .55, s1: .82, h: .08 }, pelvic: { s: .4, h: .07 }, adipose: true,
     body: ['#5f6b5e', '#a4ab9e', '#e2ddd2'], fin: 'rgba(225,232,236,0.20)', pattern: 'cardinal', irid: 0.9, eye: { s: .1, r: .034, iris: '#9fb4c8' },
-    speed: [3.5, 8], band: [0.3, 0.7], soc: { sep: 2.3, ali: 1.0, coh: 0.7, rad: 10 }, amp: .075, agility: 14 },
+    speed: [3.5, 8], band: [0.3, 0.7], soc: { sep: 2.8, ali: 1.0, coh: 0.7, rad: 10 }, amp: .075, agility: 14 },
   { id: 'rummy', name: 'Rummy-nose tetra', latin: 'Hemigrammus bleheri', size: 4.2, def: 16, max: 60,
     prof: [[0, .006, -.006, .004], [.05, .065, -.055, .035], [.16, .11, -.1, .062], [.34, .13, -.125, .075], [.52, .125, -.11, .07], [.72, .09, -.075, .052], [.9, .055, -.045, .03], [1, .045, -.04, .02]],
     tail: { len: .28, h: .16, fork: .55 }, dorsal: { s0: .42, s1: .54, h: .12 }, anal: { s0: .56, s1: .84, h: .07 }, pelvic: { s: .42, h: .06 }, adipose: true,
     body: ['#76826f', '#aeb5a8', '#dcdad0'], fin: 'rgba(230,235,238,0.22)', pattern: 'rummy', irid: 0.85, eye: { s: .1, r: .033, iris: '#d0504a' },
-    speed: [5, 11], band: [0.3, 0.6], soc: { sep: 1.6, ali: 2.0, coh: 1.4, rad: 10 }, amp: .07, agility: 18 },
+    speed: [5, 11], band: [0.3, 0.6], soc: { sep: 2.7, ali: 2.0, coh: 1.2, rad: 10 }, amp: .07, agility: 18 },
   { id: 'harlequin', name: 'Harlequin rasbora', latin: 'Trigonostigma heteromorpha', size: 4.0, def: 12, max: 60,
     prof: [[0, .006, -.006, .004], [.06, .09, -.07, .04], [.18, .17, -.15, .07], [.36, .2, -.18, .08], [.55, .17, -.14, .07], [.75, .11, -.09, .05], [.9, .07, -.06, .035], [1, .06, -.05, .022]],
     tail: { len: .3, h: .2, fork: .55 }, dorsal: { s0: .44, s1: .58, h: .15 }, anal: { s0: .5, s1: .66, h: .11 }, pelvic: { s: .38, h: .08 }, adipose: false,
     body: ['#b8785c', '#e0a483', '#f0d5c2'], fin: 'rgba(235,130,85,0.42)', pattern: 'harlequin', irid: 0.45, eye: { s: .1, r: .036, iris: '#d6b48a' },
-    speed: [3.5, 8], band: [0.25, 0.65], soc: { sep: 2.4, ali: 0.8, coh: 0.6, rad: 10 }, amp: .07, agility: 12 },
+    speed: [3.5, 8], band: [0.25, 0.65], soc: { sep: 3.0, ali: 0.8, coh: 0.6, rad: 10 }, amp: .07, agility: 12 },
   { id: 'cory', name: 'Panda cory', latin: 'Corydoras panda', size: 4.5, def: 6, max: 24,
     prof: [[0, .01, -.07, .012], [.06, .12, -.085, .07], [.2, .22, -.12, .13], [.4, .24, -.12, .13], [.6, .19, -.1, .1], [.8, .11, -.06, .06], [.93, .075, -.04, .035], [1, .07, -.04, .025]],
     tail: { len: .28, h: .18, fork: .45 }, dorsal: { s0: .28, s1: .42, h: .2 }, anal: { s0: .68, s1: .8, h: .08 }, pelvic: { s: .45, h: .08 }, adipose: true,
@@ -1290,6 +1290,13 @@ function pickGroundTarget(f, near) {
   return new THREE.Vector3(R(-10, 10), groundY(0, 10), 10);
 }
 
+function limitPitch(out, v, lim, prev) {
+  let hx = v.x, hz = v.z, hl = Math.hypot(hx, hz);
+  if (hl < 1e-3) { hx = prev.x; hz = prev.z; hl = Math.hypot(hx, hz); if (hl < 1e-3) { hx = 1; hz = 0; hl = 1; } }
+  const pitch = clamp(Math.asin(clamp(v.y / (v.length() || 1), -1, 1)), -lim, lim);
+  return out.set(hx / hl * Math.cos(pitch), Math.sin(pitch), hz / hl * Math.cos(pitch));
+}
+
 function updateFish(dt, time) {
   const everyone = allFish();
   for (const school of schools) {
@@ -1308,14 +1315,14 @@ function updateFish(dt, time) {
           const tgt = tmp.copy(f.target); if (f.mode === 'move') tgt.y += bodyH;
           const d = tgt.sub(f.p); const dist = d.length();
           acc.addScaledVector(d.normalize(), sp.agility);
-          if (f.mode === 'rise') { maxSpeed = 11; if (f.p.y > fishBounds.yTop - 0.8) { f.mode = 'move'; f.target = pickGroundTarget(f, 10); } }
+          if (f.mode === 'rise') { maxSpeed = 11; if (f.p.y > fishBounds.yTop - 0.8) { f.mode = 'move'; f.target = pickGroundTarget(f, 18); } }
           else if (dist < 1.2) { f.mode = 'forage'; f.timer = R(2, 6); }
         } else {
           f.timer -= dt; maxSpeed = 0.6; minSpeed = 0;
           acc.addScaledVector(f.v, -3);
           acc.x += Math.sin(time * 3 + f.wander) * 0.8;
           if (f.timer <= 0) {
-            if (rng() < 0.08) { f.mode = 'rise'; f.target = new THREE.Vector3(f.p.x + R(-4, 4), SURF, clamp(f.p.z + R(-3, 3), fishBounds.z0, fishBounds.z1)); }
+            if (rng() < 0.08) { f.mode = 'rise'; f.target = new THREE.Vector3(clamp(f.p.x + (rng() < 0.5 ? -1 : 1) * R(12, 20), fishBounds.x0, fishBounds.x1), SURF, clamp(f.p.z + R(-4, 4), fishBounds.z0, fishBounds.z1)); }
             else { f.mode = 'move'; f.target = pickGroundTarget(f, 14); }
           }
         }
@@ -1336,7 +1343,7 @@ function updateFish(dt, time) {
           coh.divideScalar(nn).sub(f.p).multiplyScalar(sp.soc.coh * 0.5);
           acc.add(ali).add(coh);
         }
-        acc.addScaledVector(sep, 6);
+        acc.addScaledVector(sep, 10);
         // wander, mostly horizontal
         f.wander += dt * 0.35;
         acc.x += vnoise3(f.wander, i * 1.7, 1) * 3;
@@ -1355,7 +1362,7 @@ function updateFish(dt, time) {
       for (const o of everyone) {
         if (o.f === f) continue;
         tmp.subVectors(f.p, o.f.p); const d2 = tmp.lengthSq();
-        if (d2 < 2.2) acc.addScaledVector(tmp, 2.5 / Math.max(d2, 0.05));
+        if (d2 < 5) acc.addScaledVector(tmp, 4 / Math.max(d2, 0.05));
       }
       // tank walls (soft)
       const m = 4;
@@ -1407,9 +1414,8 @@ function updateFish(dt, time) {
         tmp.set(f.dir.x, 0, f.dir.z).normalize(); tmp.y = -0.2; tmp.normalize();
         f.dir.lerp(tmp, 1 - Math.exp(-dt * 2)).normalize();
       } else if (spd > 0.25) {
-        tmp.copy(f.v).normalize();
-        const lim = sp.bottom && f.mode === 'rise' ? 0.6 : 0.3;
-        tmp.y = clamp(tmp.y, -lim, lim); tmp.normalize();
+        // limit the real pitch angle (corys going up for air may climb steeper than schooling fish)
+        limitPitch(tmp, f.v, sp.bottom ? 0.9 : 0.3, f.dir);
         f.dir.lerp(tmp, 1 - Math.exp(-dt * (sp.bottom ? 3 : 7))).normalize();
       }
       // tail beat
