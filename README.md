@@ -2,7 +2,7 @@
 
 A virtual planted aquarium that runs in the browser: a nature-aquarium style tank with stones, spiderwood, live plants and schooling fish, all in a single HTML file.
 
-**Version:** v0.6
+**Version:** v0.7
 
 **Live:** https://droogia.github.io/aquarium/
 
@@ -38,6 +38,16 @@ Pick a preset from the panel; the page reloads with the new setting. You can als
 
 The FPS counter in the bottom-right corner shows the frame rate, the preset, the actual render size and, when automatic resolution has lowered it, the current scale.
 
+## Water controls
+
+| Slider | Range | Effect |
+|---|---|---|
+| Bubbles | 0–150 % (default 100 %) | Amount of bubbles from the air stone and the CO2 diffuser |
+| Water clarity | 0–100 % (default 75 %) | Lower: shorter visibility, greener tint, more floating particles, stronger light shafts, weaker caustics |
+| Glass cleanliness | 0–100 % (default 100 %) | Lower: haze, smudges and water spots on the front glass; below about 65 % green spot algae appear |
+
+All three are remembered between visits.
+
 ## Fish
 
 | Species | Latin name | Behaviour |
@@ -66,6 +76,9 @@ The number of each species is set with the sliders and remembered.
 - Caustics, plant sway and fish swimming are shader patches on the standard Three.js materials.
 
 ## Changelog
+
+### v0.7
+- New panel section "Water" with three sliders: Bubbles (0–150 %), Water clarity, Glass cleanliness.
 
 ### v0.6
 - Driftwood: branches bend gradually with occasional kinks instead of running straight; bushier branching; bark texture along each branch (also used as relief), weathered lighter tops, darker undersides and base, algae patches.

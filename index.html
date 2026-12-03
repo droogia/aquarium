@@ -64,6 +64,10 @@
   <div class="note">Changing quality reloads the page.</div>
   <h3>Fish</h3>
   <div id="species"></div>
+  <h3>Water</h3>
+  <div class="sp"><div class="nm"><span>Bubbles</span><span class="cnt" id="vBub"></span></div><input type="range" id="optBub" min="0" max="150" value="100"></div>
+  <div class="sp"><div class="nm"><span>Water clarity</span><span class="cnt" id="vWater"></span></div><input type="range" id="optWater" min="0" max="100" value="75"></div>
+  <div class="sp"><div class="nm"><span>Glass cleanliness</span><span class="cnt" id="vGlass"></span></div><input type="range" id="optGlass" min="0" max="100" value="100"></div>
   <h3>View</h3>
   <div class="row"><label><input type="checkbox" id="optAutoRes" checked> Automatic resolution</label></div>
   <div class="note">Lowers the render resolution (down to 50 %) to keep the frame rate up.</div>
@@ -84,7 +88,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const VERSION = 'v0.6';
+const VERSION = 'v0.7';
 document.getElementById('ver').textContent = VERSION;
 
 // ============================================================================
@@ -170,6 +174,8 @@ scene.fog = new THREE.Fog(WATER, 60, 200);
 const camera = new THREE.PerspectiveCamera(14, innerWidth / innerHeight, 10, 1200);  // long lens, like aquascape photography
 const camBase = new THREE.Vector3();
 const camLook = new THREE.Vector3(0, 22, 0);
+let camDist = 100;
+const fitHooks = [];
 function fitCamera() {
   camera.aspect = innerWidth / innerHeight;
   const vt = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -182,7 +188,9 @@ function fitCamera() {
   camera.position.copy(camBase);
   camera.lookAt(camLook);
   camera.updateProjectionMatrix();
+  camDist = d;
   scene.fog.near = d + 2; scene.fog.far = d + 80;
+  for (const h of fitHooks) h();
 }
 fitCamera();
 
@@ -209,7 +217,7 @@ scene.add(new THREE.AmbientLight('#1c4466', 0.1));
 // ============================================================================
 // Shared shader patches: caustics, plant sway, fish swimming
 // ============================================================================
-const U = { uTime: { value: 0 }, uCausticTex: { value: null } };
+const U = { uTime: { value: 0 }, uCausticTex: { value: null }, uCausticK: { value: 1 } };
 
 
 const CAUSTIC_GEN = /* glsl */`
@@ -370,6 +378,7 @@ function patch(mat, { caustic = 1.0, sway = 0, fish = false, grain = 0, grainSca
     sh.uniforms.uCausticTex = U.uCausticTex;
     sh.uniforms.uSway = swayU;
     sh.uniforms.uCaustic = { value: caustic };
+    sh.uniforms.uCausticK = U.uCausticK;
     sh.uniforms.uGrainTex = U.uGrainTex;
     sh.uniforms.uGrainK = { value: grain };
     sh.uniforms.uGrainScale = { value: grainScale };
@@ -386,12 +395,12 @@ function patch(mat, { caustic = 1.0, sway = 0, fish = false, grain = 0, grainSca
     if (grain) fs = fs
       .replace('#include <color_fragment>', '#include <color_fragment>\n  vec4 grainV = triGrain(); diffuseColor.rgb *= 0.62 + 0.76 * grainV.w;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(normal + mat3(viewMatrix) * grainV.xyz * uGrainK);');
-    sh.fragmentShader = 'uniform float uCaustic;\nuniform float uTrans;\n' + CAUSTIC_FN + (grain ? GRAIN_FN : '') + fs.replace('#include <opaque_fragment>', /* glsl */`
+    sh.fragmentShader = 'uniform float uCaustic;\nuniform float uCausticK;\nuniform float uTrans;\n' + CAUSTIC_FN + (grain ? GRAIN_FN : '') + fs.replace('#include <opaque_fragment>', /* glsl */`
       outgoingLight += diffuseColor.rgb * uTrans;     // light passing through thin leaves
       {
         float up = clamp(vWNorm.y * 0.75 + 0.35, 0.0, 1.0);
         float depthF = clamp(1.0 - (${SURF.toFixed(1)} - vWPos.y) / 70.0, 0.35, 1.0);
-        outgoingLight += diffuseColor.rgb * caustics(vWPos) * uCaustic * up * depthF * 2.2;
+        outgoingLight += diffuseColor.rgb * caustics(vWPos) * uCaustic * uCausticK * up * depthF * 2.2;
         outgoingLight *= 0.55 + 0.45 * smoothstep(3.0, 38.0, vWPos.y);   // light fades towards the bottom
       }
       #include <opaque_fragment>`);
@@ -425,7 +434,7 @@ function canvasTex(w, h, draw, { srgb = true, repeat = false } = {}) {
     gr.addColorStop(1.0, '#051a2a');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
   });
-  const bg = new THREE.Mesh(new THREE.PlaneGeometry(TW + 30, 70), new THREE.MeshBasicMaterial({ map: bgTex, fog: false }));
+  const bg = new THREE.Mesh(new THREE.PlaneGeometry(TW + 30, 70), new THREE.MeshBasicMaterial({ map: bgTex, fog: true }));
   bg.position.set(0, 26, ZBACK - 0.3);
   scene.add(bg);
   const sideMat = new THREE.MeshBasicMaterial({ map: bgTex, color: '#b8cfd0', fog: false });
@@ -1008,7 +1017,7 @@ if (Q.rays) {
 
 let particles;
 {
-  const n = Q.particles, p = new Float32Array(n * 3);
+  const n = Q.particles * 3, p = new Float32Array(n * 3);   // up to 3x for murky water (draw range set by clarity)
   for (let i = 0; i < n; i++) p.set([R(XMIN, XMAX), R(3, SURF - 1), R(ZBACK, ZFRONT - 1)], i * 3);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
   const dot = canvasTex(32, 32, (gg) => { const gr = gg.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); gg.fillStyle = gr; gg.fillRect(0, 0, 32, 32); });
@@ -1022,13 +1031,15 @@ const bubbleMat = new THREE.ShaderMaterial({
   fragmentShader: `varying vec3 vN; varying vec3 vV; void main(){ float f = 1.0-abs(dot(vN,vV)); float sp = pow(max(dot(vN, normalize(vec3(0.3,0.8,0.5))),0.0), 24.0); gl_FragColor = vec4(min(vec3(0.92,0.98,1.0) + sp, vec3(1.5)), clamp(pow(f,2.0)*0.85 + 0.06 + sp, 0.0, 1.0)); }`,
 });
 const bubbleSystems = [];
-function addBubbles(n, src, opt) {
+function addBubbles(n0, src, opt) {
+  const n = Math.ceil(n0 * 1.5);   // room for the 150 % setting; the slider sets how many are drawn
   const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 9), bubbleMat, n);
+  mesh.count = n0;
   mesh.frustumCulled = false;
   const list = [];
   for (let i = 0; i < n; i++) list.push({ p: new THREE.Vector3(src.x, R(src.y, SURF), src.z), r: R(opt.r[0], opt.r[1]), v: R(opt.v[0], opt.v[1]), ph: R(0, 6), dx: R(-1, 1), dz: R(-1, 1) });
   scene.add(mesh);
-  bubbleSystems.push({ mesh, list, src, opt });
+  bubbleSystems.push({ mesh, list, src, opt, n0 });
 }
 // CO2 diffuser: fine mist
 addBubbles(Q.bubbles, new THREE.Vector3(39, groundY(39, -16) + 3, -16), { r: [0.05, 0.16], v: [7, 12], wob: 0.15, spread: 0.06 });
@@ -1546,6 +1557,84 @@ function updateFish(dt, time) {
 }
 
 // ============================================================================
+// Front glass film: haze, smudges, water spots, spot algae (opacity set by the "Glass cleanliness" slider)
+// ============================================================================
+const glass = (() => {
+  const W = 2048, H = 1024;
+  const film = canvasTex(W, H, (g) => {
+    const r = mulberry32(808);
+    g.fillStyle = 'rgba(205,215,195,0.16)'; g.fillRect(0, 0, W, H);                       // general haze
+    for (let i = 0; i < 45; i++) {                                                          // smudges
+      const x = r() * W, y = r() * H, rad = 60 + r() * 260;
+      const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, `rgba(225,230,215,${0.05 + r() * 0.1})`); gr.addColorStop(1, 'rgba(225,230,215,0)');
+      g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    g.lineWidth = 6;                                                                        // wipe marks
+    for (let i = 0; i < 14; i++) {
+      g.strokeStyle = `rgba(230,235,225,${0.012 + r() * 0.02})`;
+      g.beginPath(); g.arc(r() * W, r() * H, 150 + r() * 400, r() * 6, r() * 6 + 1.2); g.stroke();
+    }
+    for (let i = 0; i < 900; i++) {                                                         // dried water spots
+      const x = r() * W, y = r() * H, rad = 1 + r() * r() * 3.5;
+      g.strokeStyle = `rgba(235,238,230,${0.07 + r() * 0.12})`; g.lineWidth = 0.8 + r() * 0.6;
+      g.beginPath(); g.arc(x, y, rad, 0, 7); g.stroke();
+    }
+    const bot = g.createLinearGradient(0, H * 0.7, 0, H);                                   // brown diatom film low on the glass
+    bot.addColorStop(0, 'rgba(120,100,60,0)'); bot.addColorStop(1, 'rgba(120,100,60,0.35)');
+    g.fillStyle = bot; g.fillRect(0, 0, W, H);
+  }, { srgb: true });
+  const algae = canvasTex(W, H, (g) => {
+    const r = mulberry32(909);
+    for (let c = 0; c < 70; c++) {                                                         // green spot algae in colonies, more near the bottom
+      const cx = r() * W, cy = H * (0.25 + 0.75 * Math.sqrt(r())), spread = 40 + r() * 160;
+      for (let i = 0; i < 40; i++) {
+        const x = cx + (r() + r() - 1) * spread, y = cy + (r() + r() - 1) * spread * 0.7, rad = 1 + r() * r() * 4.5;
+        g.fillStyle = `rgba(${70 + r() * 40},${110 + r() * 40},${40 + r() * 20},${0.55 + r() * 0.4})`;
+        g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+      }
+    }
+  }, { srgb: true });
+  const mk = (map) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, fog: false, opacity: 0 }));
+    m.renderOrder = 999; m.visible = false; scene.add(m); return m;
+  };
+  const a = mk(film), b = mk(algae);
+  const fit = () => {
+    // cover the view at the glass, with margin for parallax
+    const z = ZFRONT - 0.05, dist = camBase.z - z;
+    const hgt = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.25;
+    for (const m of [a, b]) { m.position.set(camLook.x, camBase.y, z); m.scale.set(hgt * camera.aspect, hgt, 1); }
+  };
+  fitHooks.push(fit); fit();
+  return {
+    set(clean) {
+      const dirt = 1 - clean;
+      a.material.opacity = Math.pow(dirt, 0.8); a.visible = dirt > 0.005;
+      b.material.opacity = smooth(0.35, 1.0, dirt); b.visible = dirt > 0.35;
+    },
+  };
+})();
+
+// Water clarity: visibility distance, tint, suspended particles, light rays, caustics
+const waterTint = { clear: new THREE.Color('#0c3550'), murky: new THREE.Color('#3b5a42') };
+const rayBase = rays.map((m) => m.material.uniforms.uInt.value);
+let waterClarity = 0.75;
+function applyWater() {
+  const c = waterClarity;
+  scene.fog.near = camDist + lerp(0, 3, c);
+  scene.fog.far = camDist + lerp(32, 100, Math.sqrt(c));
+  scene.fog.color.copy(waterTint.murky).lerp(waterTint.clear, smooth(0, 0.75, c));
+  scene.background.copy(scene.fog.color);
+  U.uCausticK.value = lerp(0.3, 1.0, c);
+  rays.forEach((m, i) => { m.material.uniforms.uInt.value = rayBase[i] * lerp(2.2, 0.8, c); });
+  particles.geometry.setDrawRange(0, Math.round(Q.particles * lerp(3, 0.6, c)));
+  particles.material.opacity = lerp(0.7, 0.4, c);
+}
+fitHooks.push(applyWater);
+function applyBubbles(k) { for (const sys of bubbleSystems) sys.mesh.count = Math.round(sys.n0 * k); }
+
+// ============================================================================
 // Post-processing
 // ============================================================================
 let composer = null;
@@ -1584,6 +1673,15 @@ const panel = document.getElementById('panel'), showBtn = document.getElementByI
     });
     box.appendChild(d);
   }
+  const slider = (id, label, key, def, apply) => {
+    const el = document.getElementById(id), out = document.getElementById(label);
+    const saved = parseFloat(store(key)); if (Number.isFinite(saved)) el.value = saved; else el.value = def;
+    const upd = () => { out.textContent = el.value + ' %'; apply(el.value / 100); store(key, el.value); };
+    el.addEventListener('input', upd); upd();
+  };
+  slider('optBub', 'vBub', 'aq.bubbles', 100, (k) => applyBubbles(k));
+  slider('optWater', 'vWater', 'aq.water', 75, (k) => { waterClarity = k; applyWater(); });
+  slider('optGlass', 'vGlass', 'aq.glass', 100, (k) => glass.set(k));
   const optFps = document.getElementById('optFps'), optPar = document.getElementById('optParallax');
   if (store('aq.fps') === '0') optFps.checked = false;
   if (store('aq.parallax') === '0') optPar.checked = false;
