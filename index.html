@@ -84,17 +84,17 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const VERSION = 'v0.4.1';
+const VERSION = 'v0.5';
 document.getElementById('ver').textContent = VERSION;
 
 // ============================================================================
 // Quality presets
 // ============================================================================
 const QUALITY = {
-  low:    { label: 'Low',    prCap: 1.0, prScale: 0.75, msaa: 0, shadow: 0,    bloom: false, rays: false, carpet: 2500,  vall: 90, stems: 20,  leavesPerStem: 24, particles: 150,  rockDetail: 10, terrainSeg: 90,  bubbles: 40, causticRes: 256 },
-  medium: { label: 'Medium', prCap: 1.0, prScale: 1.0,  msaa: 2,  shadow: 1024, bloom: true,  rays: true,  carpet: 7000,  vall: 190, stems: 40,  leavesPerStem: 32, particles: 450,  rockDetail: 16, terrainSeg: 150, bubbles: 80, causticRes: 512 },
-  high:   { label: 'High',   prCap: 1.5, prScale: 1.0,  msaa: 4,  shadow: 2048, bloom: true,  rays: true,  carpet: 15000, vall: 320, stems: 70,  leavesPerStem: 40, particles: 900,  rockDetail: 24, terrainSeg: 220, bubbles: 120, causticRes: 512 },
-  ultra:  { label: 'Ultra',  prCap: 2.0, prScale: 1.0,  msaa: 4,  shadow: 4096, bloom: true,  rays: true,  carpet: 28000, vall: 500, stems: 110, leavesPerStem: 48, particles: 1600, rockDetail: 32, terrainSeg: 300, bubbles: 160, causticRes: 1024 },
+  low:    { label: 'Low',    prCap: 1.0, prScale: 0.75, msaa: 0, shadow: 0,    bloom: false, rays: false, carpet: 3500,  vall: 90, stems: 20,  leavesPerStem: 24, particles: 150,  rockDetail: 10, terrainSeg: 90,  bubbles: 40, causticRes: 256 },
+  medium: { label: 'Medium', prCap: 1.0, prScale: 1.0,  msaa: 2,  shadow: 1024, bloom: true,  rays: true,  carpet: 10000,  vall: 190, stems: 40,  leavesPerStem: 32, particles: 450,  rockDetail: 16, terrainSeg: 150, bubbles: 80, causticRes: 512 },
+  high:   { label: 'High',   prCap: 1.5, prScale: 1.0,  msaa: 4,  shadow: 2048, bloom: true,  rays: true,  carpet: 21000, vall: 320, stems: 70,  leavesPerStem: 40, particles: 900,  rockDetail: 24, terrainSeg: 220, bubbles: 120, causticRes: 512 },
+  ultra:  { label: 'Ultra',  prCap: 2.0, prScale: 1.0,  msaa: 4,  shadow: 4096, bloom: true,  rays: true,  carpet: 38000, vall: 500, stems: 110, leavesPerStem: 48, particles: 1600, rockDetail: 32, terrainSeg: 300, bubbles: 160, causticRes: 1024 },
 };
 function store(key, val) { try { if (val === undefined) return localStorage.getItem(key); localStorage.setItem(key, val); } catch (e) { return null; } }
 const urlQ = new URLSearchParams(location.search).get('q');
@@ -137,7 +137,7 @@ function groundY(x, z) {
   return y;
 }
 let groundGeo = null;
-function sandFactor(x, z) { return smooth(10, 15, z + fbm3(x * 0.06, 9.1, z * 0.06, 3) * 4); }
+function sandFactor(x, z) { return 0; }   // no sand foreground: the carpet runs up to the glass
 
 // ============================================================================
 // Renderer, scene, camera
@@ -157,13 +157,13 @@ const pixelRatio = () => Math.min(window.devicePixelRatio || 1, Q.prCap) * Q.prS
 renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.92;
+renderer.toneMappingExposure = 1.15;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 if (Q.shadow) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; }
 
 const scene = new THREE.Scene();
 let ENV = null;
-const WATER = new THREE.Color('#356f7a');
+const WATER = new THREE.Color('#0c3550');
 scene.background = WATER.clone();
 scene.fog = new THREE.Fog(WATER, 60, 200);
 
@@ -173,7 +173,7 @@ const camLook = new THREE.Vector3(0, 22, 0);
 function fitCamera() {
   camera.aspect = innerWidth / innerHeight;
   const vt = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const y0 = 1.0, y1 = SURF + 0.8;                       // front-glass rectangle to frame
+  const y0 = 5.5, y1 = SURF - 4.5;                       // frame inside the tank: surface, side glass and substrate edge stay out of view
   const dH = (y1 - y0) / 2 / vt;
   const dW = (TW / 2) / (vt * camera.aspect);
   const d = Math.min(dH, dW) * 0.96;                     // cover the viewport, slight overscan for parallax
@@ -182,12 +182,12 @@ function fitCamera() {
   camera.position.copy(camBase);
   camera.lookAt(camLook);
   camera.updateProjectionMatrix();
-  scene.fog.near = d + 15; scene.fog.far = d + 190;
+  scene.fog.near = d + 2; scene.fog.far = d + 80;
 }
 fitCamera();
 
 // Lights
-const sun = new THREE.DirectionalLight('#fff3e2', 2.7);
+const sun = new THREE.DirectionalLight('#f4f7ff', 3.8);
 sun.position.set(12, 110, 25);
 sun.target.position.set(0, 0, 0);
 scene.add(sun, sun.target);
@@ -203,8 +203,8 @@ if (Q.shadow) {
   scene.environment = ENV;
   scene.environmentIntensity = 0.12;
 }
-scene.add(new THREE.HemisphereLight('#bfe2f0', '#2a2418', 0.38));
-scene.add(new THREE.AmbientLight('#406870', 0.18));
+scene.add(new THREE.HemisphereLight('#6aa8d0', '#0c1218', 0.3));
+scene.add(new THREE.AmbientLight('#1c4466', 0.1));
 
 // ============================================================================
 // Shared shader patches: caustics, plant sway, fish swimming
@@ -387,7 +387,8 @@ function patch(mat, { caustic = 1.0, sway = 0, fish = false, grain = 0, grainSca
       {
         float up = clamp(vWNorm.y * 0.75 + 0.35, 0.0, 1.0);
         float depthF = clamp(1.0 - (${SURF.toFixed(1)} - vWPos.y) / 70.0, 0.35, 1.0);
-        outgoingLight += diffuseColor.rgb * caustics(vWPos) * uCaustic * up * depthF * 1.7;
+        outgoingLight += diffuseColor.rgb * caustics(vWPos) * uCaustic * up * depthF * 2.2;
+        outgoingLight *= 0.55 + 0.45 * smoothstep(3.0, 38.0, vWPos.y);   // light fades towards the bottom
       }
       #include <opaque_fragment>`);
   };
@@ -414,10 +415,10 @@ function canvasTex(w, h, draw, { srgb = true, repeat = false } = {}) {
 {
   const bgTex = canvasTex(64, 512, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0.0, '#2d6274');
-    gr.addColorStop(0.45, '#6fb0b8');
-    gr.addColorStop(0.85, '#cde8e2');
-    gr.addColorStop(1.0, '#e4f2ea');
+    gr.addColorStop(0.0, '#1a5576');
+    gr.addColorStop(0.35, '#0f3f5c');
+    gr.addColorStop(0.75, '#082a40');
+    gr.addColorStop(1.0, '#051a2a');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
   });
   const bg = new THREE.Mesh(new THREE.PlaneGeometry(TW + 30, 70), new THREE.MeshBasicMaterial({ map: bgTex, fog: false }));
@@ -732,7 +733,7 @@ const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new
   const ib = new InstanceBuilder();
   let tries = 0;
   while (ib.m.length < Q.carpet && tries++ < Q.carpet * 6) {
-    const x = R(XMIN + 1, XMAX - 1), z = R(-11, 14);
+    const x = R(XMIN + 1, XMAX - 1), z = R(-11, ZFRONT - 0.3);
     const clump = 0.5 + 0.5 * fbm3(x * 0.12, 5.5, z * 0.12, 3);
     if (rng() > clump * 1.5 - 0.1) continue;
     if (sandFactor(x, z) > 0.35 || inHardscape(x, z, 0.4)) continue;
@@ -1446,7 +1447,7 @@ if (Q.bloom) {
   composer = new EffectComposer(renderer, rt);
   composer.setPixelRatio(pixelRatio());
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.28, 0.5, 0.88));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.55, 0.8));
   composer.addPass(new OutputPass());
 }
 
