@@ -84,7 +84,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const VERSION = 'v0.2.1';
+const VERSION = 'v0.3';
 document.getElementById('ver').textContent = VERSION;
 
 // ============================================================================
@@ -161,6 +161,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 if (Q.shadow) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; }
 
 const scene = new THREE.Scene();
+let ENV = null;
 const WATER = new THREE.Color('#356f7a');
 scene.background = WATER.clone();
 scene.fog = new THREE.Fog(WATER, 60, 200);
@@ -197,7 +198,8 @@ if (Q.shadow) {
 }
 {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  ENV = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = ENV;
   scene.environmentIntensity = 0.12;
 }
 scene.add(new THREE.HemisphereLight('#bfe2f0', '#3a3020', 0.55));
@@ -260,6 +262,14 @@ const FISH_FN = /* glsl */`
 attribute float aPhase;
 attribute float aAmp;
 `;
+const FISH_NORMAL = /* glsl */`
+  {
+    float fn = clamp(0.5 - position.x, 0.0, 2.0);
+    float w = aPhase - fn * 4.2;
+    float dzdx = -aAmp * (1.7 * fn * sin(w) - 4.2 * (0.06 + 0.85 * fn * fn) * cos(w));
+    objectNormal = normalize(vec3(objectNormal.x - dzdx * objectNormal.z, objectNormal.y, objectNormal.z));
+  }
+`;
 const FISH_VERT = /* glsl */`
   float fs = clamp(0.5 - position.x, 0.0, 2.0);          // 0 at snout, 1 at tail base
   transformed.z += aAmp * (0.06 + fs * fs * 0.85) * sin(aPhase - fs * 4.2);
@@ -316,7 +326,9 @@ function patch(mat, { caustic = 1.0, sway = 0, fish = false } = {}) {
     let pre = 'uniform float uTime;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\n';
     if (sway) pre += SWAY_FN;
     if (fish) pre += FISH_FN;
-    sh.vertexShader = pre + sh.vertexShader
+    let vs = sh.vertexShader;
+    if (fish) vs = vs.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + FISH_NORMAL);
+    sh.vertexShader = pre + vs
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (sway ? SWAY_VERT : '') + (fish ? FISH_VERT : ''))
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + WORLD_VARYINGS);
     sh.fragmentShader = 'uniform float uCaustic;\n' + CAUSTIC_FN + sh.fragmentShader.replace('#include <opaque_fragment>', /* glsl */`
@@ -869,26 +881,26 @@ const TETRA = [[0, .006, -.006, .004], [.05, .07, -.06, .04], [.15, .12, -.11, .
 const SPECIES = [
   { id: 'neon', name: 'Neon tetra', latin: 'Paracheirodon innesi', size: 3.2, def: 24, max: 80, prof: TETRA,
     tail: { len: .27, h: .16, fork: .5 }, dorsal: { s0: .42, s1: .55, h: .13 }, anal: { s0: .55, s1: .82, h: .08 }, pelvic: { s: .4, h: .07 }, adipose: true,
-    body: ['#6e7c6b', '#aab2a4', '#e6e4da'], fin: 'rgba(225,232,236,0.20)', pattern: 'neon', eye: { s: .1, r: .034, iris: '#9fb4c8' },
+    body: ['#6e7c6b', '#aab2a4', '#e6e4da'], fin: 'rgba(225,232,236,0.20)', pattern: 'neon', irid: 0.9, eye: { s: .1, r: .034, iris: '#9fb4c8' },
     speed: [3.5, 8], band: [0.35, 0.75], soc: { sep: 2.0, ali: 1.0, coh: 0.7, rad: 9 }, amp: .075, agility: 14 },
   { id: 'cardinal', name: 'Cardinal tetra', latin: 'Paracheirodon axelrodi', size: 4.0, def: 0, max: 80, prof: TETRA,
     tail: { len: .27, h: .16, fork: .5 }, dorsal: { s0: .42, s1: .55, h: .13 }, anal: { s0: .55, s1: .82, h: .08 }, pelvic: { s: .4, h: .07 }, adipose: true,
-    body: ['#5f6b5e', '#a4ab9e', '#e2ddd2'], fin: 'rgba(225,232,236,0.20)', pattern: 'cardinal', eye: { s: .1, r: .034, iris: '#9fb4c8' },
+    body: ['#5f6b5e', '#a4ab9e', '#e2ddd2'], fin: 'rgba(225,232,236,0.20)', pattern: 'cardinal', irid: 0.9, eye: { s: .1, r: .034, iris: '#9fb4c8' },
     speed: [3.5, 8], band: [0.3, 0.7], soc: { sep: 2.3, ali: 1.0, coh: 0.7, rad: 10 }, amp: .075, agility: 14 },
   { id: 'rummy', name: 'Rummy-nose tetra', latin: 'Hemigrammus bleheri', size: 4.2, def: 16, max: 60,
     prof: [[0, .006, -.006, .004], [.05, .065, -.055, .035], [.16, .11, -.1, .062], [.34, .13, -.125, .075], [.52, .125, -.11, .07], [.72, .09, -.075, .052], [.9, .055, -.045, .03], [1, .045, -.04, .02]],
     tail: { len: .28, h: .16, fork: .55 }, dorsal: { s0: .42, s1: .54, h: .12 }, anal: { s0: .56, s1: .84, h: .07 }, pelvic: { s: .42, h: .06 }, adipose: true,
-    body: ['#76826f', '#aeb5a8', '#dcdad0'], fin: 'rgba(230,235,238,0.22)', pattern: 'rummy', eye: { s: .1, r: .033, iris: '#c9a07a' },
+    body: ['#76826f', '#aeb5a8', '#dcdad0'], fin: 'rgba(230,235,238,0.22)', pattern: 'rummy', irid: 0.85, eye: { s: .1, r: .033, iris: '#d0504a' },
     speed: [5, 11], band: [0.3, 0.6], soc: { sep: 1.6, ali: 2.0, coh: 1.4, rad: 10 }, amp: .07, agility: 18 },
   { id: 'harlequin', name: 'Harlequin rasbora', latin: 'Trigonostigma heteromorpha', size: 4.0, def: 12, max: 60,
     prof: [[0, .006, -.006, .004], [.06, .09, -.07, .04], [.18, .17, -.15, .07], [.36, .2, -.18, .08], [.55, .17, -.14, .07], [.75, .11, -.09, .05], [.9, .07, -.06, .035], [1, .06, -.05, .022]],
     tail: { len: .3, h: .2, fork: .55 }, dorsal: { s0: .44, s1: .58, h: .15 }, anal: { s0: .5, s1: .66, h: .11 }, pelvic: { s: .38, h: .08 }, adipose: false,
-    body: ['#b07562', '#dba28a', '#f1d6c6'], fin: 'rgba(235,130,85,0.42)', pattern: 'harlequin', eye: { s: .1, r: .036, iris: '#d6b48a' },
+    body: ['#b8785c', '#e0a483', '#f0d5c2'], fin: 'rgba(235,130,85,0.42)', pattern: 'harlequin', irid: 0.45, eye: { s: .1, r: .036, iris: '#d6b48a' },
     speed: [3.5, 8], band: [0.25, 0.65], soc: { sep: 2.4, ali: 0.8, coh: 0.6, rad: 10 }, amp: .07, agility: 12 },
   { id: 'cory', name: 'Panda cory', latin: 'Corydoras panda', size: 4.5, def: 6, max: 24,
     prof: [[0, .01, -.07, .012], [.06, .12, -.085, .07], [.2, .22, -.12, .13], [.4, .24, -.12, .13], [.6, .19, -.1, .1], [.8, .11, -.06, .06], [.93, .075, -.04, .035], [1, .07, -.04, .025]],
     tail: { len: .28, h: .18, fork: .45 }, dorsal: { s0: .28, s1: .42, h: .2 }, anal: { s0: .68, s1: .8, h: .08 }, pelvic: { s: .45, h: .08 }, adipose: true,
-    body: ['#b8ab9d', '#d9cfc2', '#ebe3d8'], fin: 'rgba(238,236,230,0.30)', pattern: 'panda', eye: { s: .13, r: .045, iris: '#a8a8a0' },
+    body: ['#b8ab9d', '#d9cfc2', '#ebe3d8'], fin: 'rgba(238,236,230,0.30)', pattern: 'panda', irid: 0.25, eye: { s: .13, r: .045, iris: '#a8a8a0' },
     speed: [2.5, 6], band: [0, 0], soc: { sep: 1.8, ali: 0.2, coh: 0.25, rad: 8 }, amp: .06, agility: 8, bottom: true },
 ];
 
@@ -910,7 +922,7 @@ function fishFrame(sp) {
 
 // Side-view painting of the whole fish (body + fins). The body mesh and the fin card share these UVs.
 function fishTextures(sp, F) {
-  const CW = 512, CH = 256;
+  const CW = 1024, CH = 512, LW = CW / 512;
   const X = (x) => (x - F.xMin) / (F.xMax - F.xMin) * CW;
   const Y = (y) => (1 - (y - F.yMin) / (F.yMax - F.yMin)) * CH;
   const KX = CW / (F.xMax - F.xMin), KY = CH / (F.yMax - F.yMin);
@@ -961,13 +973,23 @@ function fishTextures(sp, F) {
     pelvic.lineTo(X(sx(P.s + 0.1)), Y(bot(P.s + 0.1) + 0.01));
     pelvic.closePath();
     const fins = [caudal, dorsal, anal, pelvic];
-    for (const f of fins) {
-      g.fillStyle = sp.fin; g.fill(f);
-      g.save(); g.clip(f);
-      g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 1.2;
-      for (let a = -1.4; a <= 1.4; a += 0.12) { g.beginPath(); g.moveTo(X(x0 + 0.02), Y(mid(1))); g.lineTo(X(x0 - 0.6), Y(mid(1) + Math.sin(a) * 0.6)); g.stroke(); }
+    // fin rays run from each fin's base outwards
+    const rays = (path, n, base, dir) => {
+      g.save(); g.clip(path);
+      for (let k = 0; k <= n; k++) {
+        const [bx, by] = base(k / n), [dx, dy] = dir(k / n);
+        g.strokeStyle = 'rgba(255,255,255,0.26)'; g.lineWidth = 1.4 * LW;
+        g.beginPath(); g.moveTo(X(bx), Y(by)); g.lineTo(X(bx + dx), Y(by + dy)); g.stroke();
+        g.strokeStyle = 'rgba(60,60,60,0.10)'; g.lineWidth = 1 * LW;
+        g.beginPath(); g.moveTo(X(bx) + 2 * LW, Y(by)); g.lineTo(X(bx + dx) + 2 * LW, Y(by + dy)); g.stroke();
+      }
       g.restore();
-    }
+    };
+    for (const f of fins) g.fillStyle = sp.fin, g.fill(f);
+    rays(caudal, 22, () => [x0 + 0.01, mid(1)], (t) => [-T.len * 1.3, Math.sin((t - 0.5) * 2.6) * T.h * 1.6]);
+    rays(dorsal, 9, (t) => [sx(lerp(D.s0, D.s1, t)), top(lerp(D.s0, D.s1, t))], (t) => [-D.h * (0.3 + t * 0.6), D.h * 1.4]);
+    rays(anal, 10, (t) => [sx(lerp(A.s0, A.s1, t)), bot(lerp(A.s0, A.s1, t))], (t) => [-A.h * (0.3 + t * 0.5), -A.h * 1.5]);
+    rays(pelvic, 5, (t) => [sx(P.s + t * 0.08), bot(P.s + t * 0.08)], () => [-P.h * 0.9, -P.h * 1.4]);
     if (sp.pattern === 'harlequin') {
       g.save(); g.clip(caudal);
       g.fillStyle = 'rgba(240,110,60,0.55)';
@@ -1006,7 +1028,7 @@ function fishTextures(sp, F) {
         ? band(0.5, 1.0, (s) => stripeY(s) - stripeT(s), (s) => bot(s) + ry(s) * 0.25)
         : band(0.12, 1.0, (s) => stripeY(s) - stripeT(s), (s) => bot(s) - 0.01);
       const rg = g.createLinearGradient(X(sx(sp.pattern === 'neon' ? 0.5 : 0.12)), 0, X(sx(sp.pattern === 'neon' ? 0.6 : 0.2)), 0);
-      rg.addColorStop(0, 'rgba(214,32,52,0)'); rg.addColorStop(1, 'rgba(214,32,52,0.95)');
+      rg.addColorStop(0, 'rgba(200,28,48,0)'); rg.addColorStop(1, sp.pattern === 'cardinal' ? 'rgba(186,26,44,0.88)' : 'rgba(206,32,50,0.9)');
       g.fillStyle = rg; g.fill(red);
       const st = band(0.1, 0.9, (s) => stripeY(s) + stripeT(s), (s) => stripeY(s) - stripeT(s));
       const sg = g.createLinearGradient(X(sx(0.1)), 0, X(sx(0.9)), 0);
@@ -1014,18 +1036,20 @@ function fishTextures(sp, F) {
       g.fillStyle = sg; g.fill(st);
     }
     if (sp.pattern === 'rummy') {
-      const rg = g.createRadialGradient(X(sx(0.05)), Y(mid(0.05)), 0, X(sx(0.05)), Y(mid(0.05)), 0.22 * KX);
-      rg.addColorStop(0, 'rgba(222,28,36,0.95)'); rg.addColorStop(0.6, 'rgba(210,40,40,0.75)'); rg.addColorStop(1, 'rgba(210,40,40,0)');
-      g.fillStyle = rg; g.fillRect(0, 0, CW, CH);
+      // red head: covers snout and gill area, fades out just behind the gill cover
+      const rg = g.createLinearGradient(X(sx(0.13)), 0, X(sx(0.27)), 0);
+      rg.addColorStop(0, 'rgba(200,24,34,0.95)'); rg.addColorStop(1, 'rgba(200,24,34,0)');
+      g.fillStyle = rg; g.fill(band(0, 0.27, top, (s2) => bot(s2) + ry(s2) * 0.35));
       g.fillStyle = 'rgba(15,15,18,0.85)';
       g.fill(band(0.86, 1.0, (s) => mid(s) + 0.022, (s) => mid(s) - 0.022));
     }
     if (sp.pattern === 'harlequin') {
       const w = new Path2D();
-      w.moveTo(X(sx(0.44)), Y(mid(0.44) + ry(0.44) * 0.75));
-      w.quadraticCurveTo(X(sx(0.7)), Y(mid(0.7) + ry(0.7) * 0.2), X(sx(0.99)), Y(mid(0.99) + 0.01));
-      w.lineTo(X(sx(0.99)), Y(mid(0.99) - 0.012));
-      w.quadraticCurveTo(X(sx(0.62)), Y(mid(0.62) - ry(0.62) * 0.15), X(sx(0.44)), Y(mid(0.44) - ry(0.44) * 0.5));
+      // slim black triangle: tall edge under the dorsal fin, tapering to the tail base
+      w.moveTo(X(sx(0.46)), Y(mid(0.46) + ry(0.46) * 0.55));
+      w.quadraticCurveTo(X(sx(0.7)), Y(mid(0.7) + ry(0.7) * 0.22), X(sx(0.98)), Y(mid(0.98) + 0.006));
+      w.lineTo(X(sx(0.98)), Y(mid(0.98) - 0.006));
+      w.quadraticCurveTo(X(sx(0.6)), Y(mid(0.6) - ry(0.6) * 0.05), X(sx(0.46)), Y(mid(0.46) - ry(0.46) * 0.3));
       w.closePath();
       g.fillStyle = 'rgba(20,14,16,0.95)'; g.fill(w);
     }
@@ -1033,21 +1057,39 @@ function fishTextures(sp, F) {
       g.fillStyle = 'rgba(18,16,16,0.94)';
       g.beginPath(); g.ellipse(X(sx(sp.eye.s)), Y(mid(sp.eye.s) + ry(sp.eye.s) * 0.35), 0.06 * KX, ry(sp.eye.s) * 1.05 * KY, 0.15, 0, 7); g.fill();
       g.beginPath(); g.ellipse(X(sx(0.93)), Y(mid(0.93)), 0.065 * KX, ry(0.93) * 0.95 * KY, 0, 0, 7); g.fill();
-      g.strokeStyle = 'rgba(120,100,90,0.25)'; g.lineWidth = 1.5;
+      g.strokeStyle = 'rgba(120,100,90,0.25)'; g.lineWidth = 1.5 * LW;
       for (let s = 0.28; s < 0.92; s += 0.045) { g.beginPath(); g.moveTo(X(sx(s)), Y(top(s))); g.lineTo(X(sx(s + 0.03)), Y(bot(s + 0.03))); g.stroke(); }
       g.beginPath(); for (let i = 0; i <= 30; i++) { const s = lerp(0.22, 0.95, i / 30); g[i ? 'lineTo' : 'moveTo'](X(sx(s)), Y(mid(s))); } g.stroke();
     }
-    // scales
+    // scales: dark rim and a light sheen on each
     if (sp.pattern !== 'panda') {
-      const sr = 0.022;
-      for (let x = sx(0.18); x > sx(1.0); x -= sr * 1.1) for (let y = F.yMin; y < F.yMax; y += sr * 0.95) {
-        const off = (Math.round((x - sx(0.18)) / (sr * 1.1)) % 2) * sr * 0.47;
-        g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 1;
-        g.beginPath(); g.ellipse(X(x), Y(y + off), sr * KX * 0.6, sr * KY * 0.6, 0, -1.3, 1.3); g.stroke();
+      const sr = 0.018;
+      for (let x = sx(0.2); x > sx(1.0); x -= sr * 1.05) for (let y = F.yMin; y < F.yMax; y += sr * 0.9) {
+        const off = (Math.round((x - sx(0.2)) / (sr * 1.05)) % 2) * sr * 0.45;
+        g.strokeStyle = 'rgba(30,30,30,0.10)'; g.lineWidth = 1.2 * LW;
+        g.beginPath(); g.ellipse(X(x), Y(y + off), sr * KX * 0.62, sr * KY * 0.62, 0, -1.3, 1.3); g.stroke();
+        g.strokeStyle = 'rgba(255,255,255,0.10)'; g.lineWidth = 1 * LW;
+        g.beginPath(); g.ellipse(X(x) - 1.5 * LW, Y(y + off), sr * KX * 0.5, sr * KY * 0.5, 0, -1.1, 1.1); g.stroke();
       }
     }
-    // gill cover and a soft top shading
-    g.strokeStyle = 'rgba(40,30,30,0.22)'; g.lineWidth = 2;
+    // pigment dots (melanophores) on the back
+    {
+      const r = mulberry32(sp.id.length * 977);
+      for (let i = 0; i < (sp.pattern === 'harlequin' ? 60 : 260); i++) {
+        const s = lerp(0.08, 1.0, r()), yy = lerp(mid(s) + ry(s) * 0.25, top(s), Math.sqrt(r()));
+        g.fillStyle = `rgba(35,30,28,${0.15 + r() * 0.25})`;
+        g.beginPath(); g.arc(X(sx(s)), Y(yy), (0.6 + r() * 1.4) * LW, 0, 7); g.fill();
+      }
+    }
+    // lateral line
+    g.strokeStyle = 'rgba(30,30,30,0.13)'; g.lineWidth = 1.2 * LW;
+    g.beginPath(); for (let i = 0; i <= 30; i++) { const s2 = lerp(0.22, 0.92, i / 30); g[i ? 'lineTo' : 'moveTo'](X(sx(s2)), Y(mid(s2) + ry(s2) * 0.32)); } g.stroke();
+    // translucent, lighter belly
+    const bl = g.createLinearGradient(0, Y(mid(0.4)), 0, Y(bot(0.4)));
+    bl.addColorStop(0, 'rgba(255,250,245,0)'); bl.addColorStop(1, 'rgba(255,248,240,0.35)');
+    g.fillStyle = bl; g.fill(band(0.15, 0.75, (s2) => mid(s2) - ry(s2) * 0.2, (s2) => bot(s2) - 0.01));
+    // gill cover
+    g.strokeStyle = 'rgba(40,30,30,0.22)'; g.lineWidth = 2 * LW;
     g.beginPath(); g.ellipse(X(sx(0.2)), Y(mid(0.2)), 0.04 * KX, ry(0.2) * 0.85 * KY, 0, -1.4, 1.4); g.stroke();
     g.restore();
 
@@ -1071,7 +1113,20 @@ function fishTextures(sp, F) {
       g.fillStyle = '#1f9cff'; g.fill(band(0.1, 0.9, (s) => stripeY(s) + stripeT(s), (s) => stripeY(s) - stripeT(s)));
     }
   });
-  return { tex, texBody, em, emissiveUsed };
+  const irid = canvasTex(CW, CH, (g) => {
+    const v = (x) => `rgb(${Math.round(x * 255)},0,0)`;
+    g.fillStyle = v(0.15); g.fillRect(0, 0, CW, CH);
+    let yTop = -1, yBot = 1; for (let s = 0; s <= 1; s += 0.05) { yTop = Math.max(yTop, top(s)); yBot = Math.min(yBot, bot(s)); }
+    const gr = g.createLinearGradient(0, Y(yTop), 0, Y(yBot));
+    gr.addColorStop(0, v(0.1 * sp.irid)); gr.addColorStop(0.55, v(0.4 * sp.irid)); gr.addColorStop(1, v(0.55 * sp.irid));
+    g.fillStyle = gr; g.fill(bodyPath());
+    if (sp.pattern === 'neon' || sp.pattern === 'cardinal') {
+      const stripeY = (s) => mid(s) + ry(s) * 0.2;
+      const stripeT = (s) => Math.max(0.012, ry(s) * 0.17) * smooth(0.1, 0.2, s) * (1 - smooth(0.82, 0.92, s) * 0.6);
+      g.fillStyle = v(1); g.fill(band(0.1, 0.9, (s) => stripeY(s) + stripeT(s) * 1.3, (s) => stripeY(s) - stripeT(s) * 1.3));
+    }
+  }, { srgb: false });
+  return { tex, texBody, em, irid, emissiveUsed };
 }
 
 function fishBodyGeometry(sp, F) {
@@ -1111,7 +1166,7 @@ class School {
   constructor(sp) {
     this.sp = sp;
     const F = fishFrame(sp);
-    const { tex, texBody, em, emissiveUsed } = fishTextures(sp, F);
+    const { tex, texBody, em, irid, emissiveUsed } = fishTextures(sp, F);
     const attrs = (geo) => {
       this.phase = this.phase || new THREE.InstancedBufferAttribute(new Float32Array(sp.max), 1);
       this.amp = this.amp || new THREE.InstancedBufferAttribute(new Float32Array(sp.max), 1);
@@ -1119,8 +1174,14 @@ class School {
       geo.setAttribute('aPhase', this.phase); geo.setAttribute('aAmp', this.amp);
       return geo;
     };
-    const bodyMat = patch(new THREE.MeshStandardMaterial({ map: texBody, roughness: 0.35, metalness: 0.2, emissive: emissiveUsed ? '#ffffff' : '#000000', emissiveMap: em, emissiveIntensity: 0.55 }), { fish: true, caustic: 0.8 });
-    const finMat = patch(new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.4, alphaTest: 0.02 }), { fish: true, caustic: 0.5 });
+    // Physical material: thin-film iridescence (guanine shimmer), a wet clearcoat and stronger reflections than the scenery
+    const bodyMat = patch(new THREE.MeshPhysicalMaterial({
+      map: texBody, roughness: 0.42, metalness: 0.0, envMap: ENV, envMapIntensity: 0.22,
+      clearcoat: 0.25, clearcoatRoughness: 0.3,
+      iridescence: 1.0, iridescenceMap: irid, iridescenceIOR: 1.33, iridescenceThicknessRange: [220, 480],
+      emissive: emissiveUsed ? '#ffffff' : '#000000', emissiveMap: em, emissiveIntensity: 0.45,
+    }), { fish: true, caustic: 0.8 });
+    const finMat = patch(new THREE.MeshPhysicalMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.3, envMap: ENV, envMapIntensity: 0.2, alphaTest: 0.02 }), { fish: true, caustic: 0.5 });
     this.body = new THREE.InstancedMesh(attrs(fishBodyGeometry(sp, F)), bodyMat, sp.max);
     this.fins = new THREE.InstancedMesh(attrs(fishCardGeometry(F)), finMat, sp.max);
     for (const m of [this.body, this.fins]) { m.userData.cat = 'fish'; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; scene.add(m); }
@@ -1235,10 +1296,11 @@ function updateFish(dt, time) {
       if (f.p.z < fishBounds.z0 + m) acc.z += (fishBounds.z0 + m - f.p.z) * 3;
       if (f.p.z > fishBounds.z1 - m) acc.z -= (f.p.z - fishBounds.z1 + m) * 3;
       if (f.p.y > fishBounds.yTop) acc.y -= (f.p.y - fishBounds.yTop) * 6;
-      // hardscape
+      // hardscape: steer away from what is just ahead (look-ahead point), strongest close up
+      const look = V3.copy(f.v).multiplyScalar(0.45).add(f.p);
       for (const ob of obstacles) {
-        tmp.subVectors(f.p, ob.c); const d = tmp.length(), rr = ob.r + 1.6;
-        if (d < rr) acc.addScaledVector(tmp, (rr - d) / Math.max(d, 0.01) * 10);
+        tmp.subVectors(look, ob.c); const d = tmp.length(), rr = ob.r + 1.4 + sp.size * 0.2;
+        if (d < rr) acc.addScaledVector(tmp, (rr - d) / Math.max(d, 0.01) * 22);
       }
       // startle from a tap on the glass
       const since = time - startle.t;
@@ -1249,27 +1311,38 @@ function updateFish(dt, time) {
       }
       if (f.panic > 0) { f.panic -= dt; maxSpeed *= 2.6; }
 
-      acc.y -= f.v.y * 0.6;                         // fish prefer to stay level
+      acc.y -= f.v.y * (sp.bottom ? 0.6 : 1.4);       // fish prefer to stay level
       const maxA = sp.agility * (f.panic > 0 ? 4 : 1);
       if (acc.length() > maxA) acc.setLength(maxA);
       f.v.addScaledVector(acc, dt);
       const s = f.v.length();
       if (s > maxSpeed) f.v.multiplyScalar(maxSpeed / s);
       else if (s < minSpeed && s > 0) f.v.multiplyScalar(minSpeed / s);
+      if (!sp.bottom || f.mode !== 'rise') {         // schooling fish rarely climb or dive steeply
+        const h = Math.hypot(f.v.x, f.v.z), maxVy = Math.max(h * 0.32, 0.4);
+        f.v.y = clamp(f.v.y, -maxVy, maxVy);
+      }
       f.p.addScaledVector(f.v, dt);
+      // never end up inside stone or wood: push the body back out
+      const bodyR = sp.size * 0.18;
+      for (const ob of obstacles) {
+        tmp.subVectors(f.p, ob.c); const d = tmp.length(), minD = ob.r + bodyR;
+        if (d < minD && d > 1e-4) f.p.addScaledVector(tmp, (minD - d) / d);
+      }
       f.p.x = clamp(f.p.x, XMIN + 1, XMAX - 1); f.p.z = clamp(f.p.z, ZBACK + 1, ZFRONT - 1.5);
       f.p.y = Math.max(f.p.y, g + 0.5);
 
       // heading
       const spd = f.v.length();
-      if (spd > 0.25) {
-        tmp.copy(f.v).normalize();
-        if (sp.bottom && f.mode === 'forage') { tmp.y = -0.55; }
-        tmp.y = clamp(tmp.y, -0.55, 0.55); tmp.normalize();
-        f.dir.lerp(tmp, 1 - Math.exp(-dt * (sp.bottom ? 3 : 7))).normalize();
-      } else if (sp.bottom && f.mode === 'forage') {
-        tmp.copy(f.dir); tmp.y = -0.55; tmp.normalize();
+      if (sp.bottom && f.mode === 'forage') {
+        // keep the heading it arrived with, just tip the nose slightly down to sift
+        tmp.set(f.dir.x, 0, f.dir.z).normalize(); tmp.y = -0.2; tmp.normalize();
         f.dir.lerp(tmp, 1 - Math.exp(-dt * 2)).normalize();
+      } else if (spd > 0.25) {
+        tmp.copy(f.v).normalize();
+        const lim = sp.bottom && f.mode === 'rise' ? 0.6 : 0.3;
+        tmp.y = clamp(tmp.y, -lim, lim); tmp.normalize();
+        f.dir.lerp(tmp, 1 - Math.exp(-dt * (sp.bottom ? 3 : 7))).normalize();
       }
       // tail beat
       const rel = spd / sp.speed[1];

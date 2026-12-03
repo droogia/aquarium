@@ -2,7 +2,7 @@
 
 A virtual planted aquarium that runs in the browser: a nature-aquarium style tank with stones, spiderwood, live plants and schooling fish, all in a single HTML file.
 
-**Version:** v0.2.1
+**Version:** v0.3
 
 **Live:** https://droogia.github.io/aquarium/
 
@@ -65,6 +65,13 @@ The number of each species is set with the sliders and remembered.
 - Caustics, plant sway and fish swimming are shader patches on the standard Three.js materials.
 
 ## Changelog
+
+### v0.3
+- Fish look: physical material with thin-film iridescence (strongest on the neon/cardinal stripe and silver flanks), light clearcoat, lighting that follows the swimming bend, double-resolution textures with fin rays, scales, pigment dots, lateral line and a lighter belly.
+- Harlequin patch reshaped into a slim wedge; rummy-nose red now covers the head and fades behind the gills; cardinal red slightly deeper.
+- Fix: Corydoras no longer stand on their nose while foraging (they kept turning towards their own small jitter).
+- Fix: fish no longer swim through stones and wood (look-ahead avoidance plus a hard push-out).
+- Schooling fish swim level: climbing and diving angles are limited.
 
 ### v0.2.1
 - Fix: black or white flickering areas with bloom on, worst at reduced resolution. The bubble shader could output an opacity above 1, which produced negative colours that the bloom spread over the screen and turned black (NaN).
